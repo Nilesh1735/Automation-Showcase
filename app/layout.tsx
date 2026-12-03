@@ -1,11 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Geist } from "next/font/google";
 import { siteUrl } from "@/lib/site";
 import { hubName } from "@/lib/studio";
+import { schibstedGrotesk } from "./fonts";
 import "./globals.css";
-
-// AgentNine Studio uses Geist only. next/font self-hosts it, so no request goes to Google and nothing blocks the first paint.
-const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -26,7 +23,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en-IN" className={geist.variable} data-scroll-behavior="smooth">
+    <html lang="en-IN" className={schibstedGrotesk.variable} data-scroll-behavior="smooth">
       <body>{children}</body>
     </html>
   );

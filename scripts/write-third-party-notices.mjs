@@ -1,5 +1,5 @@
 // Writes public/third-party-notices.txt: the licence of every package the site
-// depends on in production, plus the Geist font. The build strips licence
+// depends on in production, plus the Schibsted Grotesk font. The build strips licence
 // comments from the shipped JavaScript, so this file carries them instead.
 // Ported from the Studio site (Nilesh1735/testans, scripts/write-third-party-notices.mjs).
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import path from "node:path";
 
 const root = process.cwd();
 const output = path.join(root, "public", "third-party-notices.txt");
-const fontLicence = path.join(root, "assets", "og", "GEIST-LICENSE.txt");
+const fontLicence = path.join(root, "app", "fonts", "SCHIBSTED-GROTESK-LICENSE.txt");
 const licenceFile = /^(licen[cs]e|copying|notice)(\.(md|txt|markdown))?$/i;
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
@@ -99,7 +99,7 @@ const sections = [...byText].map(
   ([text, { licences, names }]) => `${rule}\n${names.join("\n")}\nLicence: ${[...licences].join(", ")}\n${rule}\n\n${text}\n`
 );
 
-const font = `${rule}\nGeist font (Vercel), served from this site and used in its share image\nLicence: SIL Open Font License 1.1\n${rule}\n\n${readFileSync(fontLicence, "utf8").replace(/\r\n/g, "\n").trim()}\n`;
+const font = `${rule}\nSchibsted Grotesk font (The Schibsted Grotesk Project Authors), served from this site and used in its share images\nLicence: SIL Open Font License 1.1\n${rule}\n\n${readFileSync(fontLicence, "utf8").replace(/\r\n/g, "\n").trim()}\n`;
 
 const notice = [
   "Third-party software and fonts used by the AgentNine Studio Automation Showcase",

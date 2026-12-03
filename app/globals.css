@@ -1,12 +1,12 @@
 /*
  * AgentNine Studio Automation Showcase. Ported from the Websites Showcase (Nilesh1735/ECOM, apps/web/app/globals.css)
- * so both hubs look the same: Geist only, #17181A ink, #62666D secondary, #E2E4E7 hairlines, #D51520 red, white
+ * so both hubs look the same: Schibsted Grotesk only, #17181A ink, #62666D secondary, #E2E4E7 hairlines, #D51520 red, white
  * ground, pill buttons, 20px cards, browser frames, a red closing band and a dark footer. Additions at the end
  * (sign-in, sample notice, sample builds and their admins) copy the nearest existing style.
  */
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { margin: 0; color: #17181a; background: #fff; font-family: var(--font-geist), "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body { margin: 0; color: #17181a; background: #fff; font-family: var(--font-brand), "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 a { color: inherit; text-decoration: none; }
@@ -14,7 +14,7 @@ a { color: inherit; text-decoration: none; }
 .anc {
   --a9-ink: #17181a; --a9-muted: #62666d; --a9-line: #e2e4e7; --a9-line-strong: #c8ccd1; --a9-soft: #f6f7f9;
   --a9-red: #d51520; --a9-red-dark: #a8101a; --a9-red-soft: #fff0ef; --a9-button: #111318;
-  --a9-sans: var(--font-geist), "Segoe UI", system-ui, sans-serif;
+  --a9-sans: var(--font-brand), "Segoe UI", system-ui, sans-serif;
   min-height: 100vh; background: #fff; color: var(--a9-ink); font-family: var(--a9-sans); font-size: 16px; line-height: 1.55; overflow-x: clip;
 }
 .anc *, .anc *::before, .anc *::after { box-sizing: border-box; }
@@ -25,7 +25,7 @@ a { color: inherit; text-decoration: none; }
 .anc-wrap { width: min(1200px, 100% - 32px); margin-inline: auto; }
 /* Header and footer used outside the home page carry the .anc scope themselves. */
 .anc.anc-chrome { min-height: 0; overflow-x: visible; }
-.anc-skip { position: absolute; z-index: 60; left: 16px; top: -100px; min-height: 44px; display: inline-flex; align-items: center; padding: 10px 16px; border-radius: 999px; background: #fff; color: #17181a !important; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); font: 600 14px var(--font-geist), sans-serif; }
+.anc-skip { position: absolute; z-index: 60; left: 16px; top: -100px; min-height: 44px; display: inline-flex; align-items: center; padding: 10px 16px; border-radius: 999px; background: #fff; color: #17181a !important; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); font: 600 14px var(--font-brand), sans-serif; }
 .anc-skip:focus { top: 8px; }
 .anc.anc-skip { min-height: 44px; }
 /* Service bar and header */

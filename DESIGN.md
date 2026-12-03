@@ -5,7 +5,7 @@ The Automation Showcase follows the AgentNine Studio design system: `DESIGN.md` 
 ## From the Studio and the Websites Showcase
 
 - White ground. Text `#17181A`, secondary `#62666D`, hairlines `#E2E4E7`, soft panels `#F6F7F9`, racing red `#D51520` for emphasis, `#0F1012` for the footer.
-- Geist only, through `next/font` (600 for headings, tight tracking). No italic or serif accents, no eyebrow labels above headings, no em dashes.
+- Schibsted Grotesk is the only typeface (owner, 3 December 2026). Self-hosted with `next/font/local` from `app/fonts` (weights 400 to 900), never loaded from Google; 600 for headings, tight tracking. No italic or serif accents, no eyebrow labels above headings, no em dashes.
 - Pill buttons and chips; 20 to 40px card radii; real screenshots in browser frames, shown whole (16:10, no crop).
 - The Studio service bar with "AI & automation" marked as the current page, the sticky header with the Studio mark and "Automation Showcase", a red closing band and a dark footer with the mark on its white tile.
 - ↗ only on links that leave the site, with "(opens in a new tab)" for screen readers.
@@ -22,4 +22,4 @@ The Automation Showcase follows the AgentNine Studio design system: `DESIGN.md` 
 - **Notes beside each sample**: "In a real build", plain lines between hairlines, saying what a real build adds and what is paid separately.
 - **Tables** (`.anc-table`, from the Studio site's `.cost-table`): hairline rows in a white card with a 20px radius, muted header row, bold row headers. At 720px and below the header row hides and each row stacks into labelled lines (`data-label`). Every table has a caption (visually hidden) and `scope` on its header cells.
 - **Comparison pages**: the answer as the hero lead, then the side-by-side table with the byline above it ("Written by Nilesh Raj, Founder & Tech Lead. Updated 3 December 2026."), two "suits you if" cards, the questions as plain lines between hairlines, and the red closing band.
-- **Share image**: the dark footer ground, the mark on its white tile, Geist 600 and a short red bar (`lib/og.tsx`).
+- **Share image**: the dark footer ground, the mark on its white tile, Schibsted Grotesk 600 and a short red bar (`lib/og.tsx`).

@@ -3,7 +3,7 @@
 
 /**
  * Content Security Policy: everything comes from this site. No third-party scripts, styles, fonts, images or
- * connections (Geist is self-hosted by next/font). The pages are static files, so a per-request nonce isn't
+ * connections (Schibsted Grotesk is self-hosted by next/font/local). The pages are static files, so a per-request nonce isn't
  * possible; Next.js puts its page data in inline scripts, which is why script-src allows 'unsafe-inline'.
  * The sample builds render what a visitor types as text only (React escapes it), never as HTML.
  */

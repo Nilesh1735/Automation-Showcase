@@ -72,6 +72,10 @@ No analytics, tracking, cookie banner or third-party requests. Everything the si
 
 The listing pages store nothing. If analytics or a pixel is ever added, add a consent banner with it and load nothing before Accept, and update the Studio's privacy notice.
 
+## Typeface
+
+Schibsted Grotesk is the only typeface (owner, 3 December 2026). It is self-hosted, so no visitor data goes to Google, and its licence (SIL Open Font License 1.1) is listed in `/third-party-notices.txt`.
+
 ## Accessibility
 
 Semantic HTML, keyboard-operable controls with visible focus, tap targets of at least 44px, WCAG AA contrast, no sideways scrolling at 320px, and reduced motion respected. axe runs on every page and every admin tab in the end-to-end tests.
