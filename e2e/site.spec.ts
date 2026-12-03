@@ -1,0 +1,607 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+
+/**
+ * End-to-end tests against the static export served by `wrangler pages dev` (npm start), with the Pages Functions.
+ * The public pages come from sitemap.xml, so these tests follow the data file without importing it
+ * (lib/showcase.ts is server-only). The sample admin sign-in uses the local test values in .dev.vars
+ * (never committed; CI writes random ones), read here and never printed.
+ */
+
+const knownPublicPaths = [
+  "/",
+  "/ai-assistants",
+  "/crm",
+  "/workflow-automation",
+  "/showcase/assistant",
+  "/showcase/crm",
+  "/showcase/workflow"
+];
+const samplePaths = ["/showcase/assistant", "/showcase/crm", "/showcase/workflow"];
+const sampleStorageKeys = ["automation-showcase:assistant:v1", "automation-showcase:crm:v1", "automation-showcase:workflow:v1"];
+
+function devVars() {
+  const file = join(process.cwd(), ".dev.vars");
+  if (!existsSync(file)) return null;
+  const values = Object.fromEntries(
+    readFileSync(file, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => line.includes("="))
+      .map((line) => [line.slice(0, line.indexOf("=")).trim(), line.slice(line.indexOf("=") + 1).trim()])
+  );
+  return values.SAMPLE_ADMIN_ID && values.SAMPLE_ADMIN_PASSWORD
+    ? { id: values.SAMPLE_ADMIN_ID, password: values.SAMPLE_ADMIN_PASSWORD }
+    : null;
+}
+
+async function sitemapPaths(request: APIRequestContext) {
+  const xml = await (await request.get("/sitemap.xml")).text();
+  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1] ?? "").pathname);
+}
+
+function watchConsole(page: Page) {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+}
+
+function filesIn(dir: string, match: (file: string) => boolean): string[] {
+  const found: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) found.push(...filesIn(full, match));
+    else if (match(full)) found.push(full);
+  }
+  return found;
+}
+
+async function signIn(page: Page, slug: string) {
+  const creds = devVars();
+  test.skip(!creds, "No .dev.vars: write local test values to run the sign-in tests (see README).");
+  if (!creds) return;
+  await page.goto(`/showcase/${slug}/admin`);
+  // Already signed in (the cookie covers every sample admin): the sign-in page goes straight to the panel.
+  if (page.url().endsWith("/admin/panel")) return;
+  await page.getByLabel("Admin ID").fill(creds.id);
+  await page.getByLabel("Password").fill(creds.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(new RegExp(`/showcase/${slug}/admin/panel$`));
+}
+
+test.describe("public pages", () => {
+  test("the sitemap lists exactly the public pages", async ({ request }) => {
+    expect((await sitemapPaths(request)).sort()).toEqual([...knownPublicPaths].sort());
+  });
+
+  for (const path of knownPublicPaths) {
+    test(`${path} renders with one h1, its own metadata and no console errors`, async ({ page }) => {
+      const errors = watchConsole(page);
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(200);
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page).toHaveTitle(/\| AgentNine Studio$/);
+      expect(await page.locator('meta[name="description"]').getAttribute("content")).toBeTruthy();
+      const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
+      expect(new URL(canonical ?? "").pathname).toBe(path);
+      for (const property of ["og:title", "og:description", "og:url", "og:image", "og:site_name", "og:type"]) {
+        expect(await page.locator(`meta[property="${property}"]`).first().getAttribute("content"), property).toBeTruthy();
+      }
+      expect(await page.locator('meta[property="og:image"]').first().getAttribute("content")).toMatch(/opengraph-image/);
+      expect(await page.locator('meta[name="twitter:card"]').getAttribute("content")).toBe("summary_large_image");
+      await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+      const jsonLd = await page.locator('script[type="application/ld+json"]').allTextContents();
+      expect(jsonLd.length).toBeGreaterThan(0);
+      for (const block of jsonLd) expect(JSON.stringify(JSON.parse(block))).not.toMatch(/aggregateRating|"review"|"offers"|"price"/i);
+      for (const image of await page.locator("main img").all()) expect(await image.getAttribute("alt")).toBeTruthy();
+      await page.waitForLoadState("networkidle");
+      expect(errors).toEqual([]);
+    });
+
+    test(`${path} has no accessibility violations`, async ({ page }) => {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+        .analyze();
+      expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`)).toEqual(
+        []
+      );
+    });
+
+    test(`${path} never scrolls sideways at 320px`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 720 });
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+
+    test(`${path} keeps visitor-facing words clean`, async ({ page }) => {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      const html = await page.content();
+      // biome-ignore lint/performance/useDomNodeTextContent: only text a visitor can see, not script contents.
+      const text = await page.locator("body").innerText();
+      expect(text).not.toMatch(/\bdemo/i);
+      expect(text).not.toMatch(/lorem/i);
+      expect(html).not.toMatch(/services arm/i);
+      expect(text).not.toContain("—");
+      expect(text).not.toMatch(/coming soon/i);
+      expect(text).not.toMatch(/₹|\brs\.?\s?\d/i);
+    });
+  }
+
+  test("every page title is unique", async ({ page }) => {
+    const titles = new Set<string>();
+    for (const path of knownPublicPaths) {
+      await page.goto(path);
+      titles.add(await page.title());
+    }
+    expect(titles.size).toBe(knownPublicPaths.length);
+  });
+});
+
+test.describe("cards and links", () => {
+  test("home shows the three sections in order, with a card for each public build", async ({ page }) => {
+    await page.goto("/");
+    const headings = await page.locator("main section[id] h2").allTextContents();
+    expect(headings.slice(0, 3)).toEqual(["AI assistants", "CRM and lead follow-up", "Workflow automation"]);
+    for (const [name, label] of [
+      ["LumanGuide", "Our own site"],
+      ["OmniCrew AI", "Our own site"],
+      ["Service chat assistant", "Sample build"],
+      ["Lead pipeline", "Sample build"],
+      ["Enquiry workflow", "Sample build"]
+    ] as const) {
+      const card = page.locator("article", { has: page.getByRole("heading", { level: 3, name }) });
+      await expect(card.locator(".anc-label")).toHaveText(label);
+      await expect(card.getByRole("link", { name: /Try it live/ })).toBeVisible();
+    }
+  });
+
+  test("outside tools open in a new tab with an arrow; sample builds open here without one", async ({ page }) => {
+    await page.goto("/");
+    const omnicrew = page.getByRole("link", { name: "Try it live OmniCrew AI (opens in a new tab)" });
+    await expect(omnicrew).toHaveAttribute("href", "https://omnicrew-ai.vercel.app/");
+    await expect(omnicrew.locator("svg")).toHaveCount(1);
+    const sample = page.getByRole("link", { name: "Try it live Lead pipeline" });
+    await expect(sample).toHaveAttribute("href", "/showcase/crm");
+    await expect(sample).not.toHaveAttribute("target", "_blank");
+    await expect(sample.locator("svg")).toHaveCount(0);
+    await sample.click();
+    await expect(page).toHaveURL(/\/showcase\/crm$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Lead pipeline" })).toBeVisible();
+  });
+
+  test("LumanGuide keeps Try it live and says a sign-in is needed", async ({ page }) => {
+    for (const path of ["/", "/ai-assistants"]) {
+      await page.goto(path);
+      const card = page.locator("article", { has: page.getByRole("heading", { name: "LumanGuide" }) });
+      await expect(card.getByRole("link", { name: /Try it live LumanGuide/ })).toHaveAttribute(
+        "href",
+        "https://lumanguide-app.streamlit.app/"
+      );
+      await expect(card.getByText("Sign-in needed.")).toBeVisible();
+      await expect(card.getByRole("link", { name: /Ask us on WhatsApp for access/ })).toHaveAttribute("href", /wa\.me\/918887522416/);
+    }
+  });
+
+  test("every external link opens in a new tab safely and says so", async ({ page }) => {
+    for (const path of knownPublicPaths) {
+      await page.goto(path);
+      const links = await page.locator('a[target="_blank"]').all();
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) {
+        expect(await link.getAttribute("rel")).toBe("noopener noreferrer");
+        const name = (await link.getAttribute("aria-label")) ?? (await link.textContent()) ?? "";
+        expect(name).toContain("opens in a new tab");
+      }
+    }
+  });
+
+  test("the service bar and footer link to the Studio, both showcases and the services", async ({ page }) => {
+    await page.goto("/");
+    const bar = page.getByRole("navigation", { name: "AgentNine Studio services" });
+    await expect(bar.getByRole("link", { name: "Websites & stores" })).toHaveAttribute("href", "https://websites.agentninestudio.com");
+    await expect(bar.getByRole("link", { name: "AI & automation" })).toHaveAttribute("aria-current", "page");
+    const footer = page.locator("footer");
+    await expect(footer.getByText("From the team behind AgentNine.", { exact: false })).toBeVisible();
+    await expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "https://agentninestudio.com/terms");
+    await expect(footer.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "https://agentninestudio.com/privacy");
+  });
+
+  test("each sample page starts with the notice and links to its sample admin", async ({ page }) => {
+    for (const path of samplePaths) {
+      await page.goto(path);
+      const notice = page.getByRole("complementary", { name: "About this sample build" });
+      await expect(notice).toContainText("Sample build by AgentNine Studio · The conversations and records aren't real");
+      await expect(notice.getByRole("link", { name: "See its sample admin" })).toHaveAttribute("href", `${path}/admin`);
+    }
+  });
+});
+
+test.describe("sample builds", () => {
+  test("the assistant answers from approved answers and hands over to the team", async ({ page }) => {
+    await page.goto("/showcase/assistant");
+    await page.getByRole("button", { name: "How can I pay?" }).click();
+    await expect(page.getByRole("list", { name: "Chat messages" })).toContainText("You can pay by UPI, card or cash");
+    await page.getByLabel("Your message").fill("Do you install solar panels on the roof?");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("With the team", { exact: true })).toBeVisible();
+    await expect(page.getByText("I don't have an approved answer for that.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quick replies" })).toHaveCount(0);
+    // The chat is kept in this browser.
+    await page.reload();
+    await expect(page.getByText("With the team", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Start a new chat" }).click();
+    await expect(page.getByText("Assistant answering")).toBeVisible();
+  });
+
+  test("the pipeline moves leads with buttons, adds leads and clears follow-ups", async ({ page }) => {
+    await page.goto("/showcase/crm");
+    const contacted = page.locator("section", { has: page.getByRole("heading", { name: /^Contacted/ }) });
+    await page.getByRole("button", { name: "Move to Contacted (Lead 001)" }).click();
+    await expect(contacted.getByRole("heading", { name: /Lead 001/ })).toBeVisible();
+    await page.getByLabel("What they need").fill("Fan installation");
+    await page.getByRole("button", { name: "Add lead" }).click();
+    await expect(page.getByText("Lead 009 added to New.")).toBeVisible();
+    const followUps = page.locator("section", { has: page.getByRole("heading", { name: "Follow-ups" }) });
+    const before = await followUps.getByRole("button", { name: /Mark done \(follow-up for/ }).count();
+    await followUps
+      .getByRole("button", { name: /Mark done \(follow-up for/ })
+      .first()
+      .click();
+    await expect(followUps.getByRole("button", { name: /Mark done \(follow-up for/ })).toHaveCount(before - 1);
+    await page.getByRole("button", { name: "Reset the sample" }).click();
+    await page.getByRole("button", { name: "Reset now" }).click();
+    await expect(page.getByRole("heading", { name: /Lead 009/ })).toHaveCount(0);
+  });
+
+  test("the workflow runs step by step and its lead lands in the pipeline", async ({ page }) => {
+    await page.goto("/showcase/workflow");
+    await page.getByRole("button", { name: "Send the enquiry" }).click();
+    await expect(page.getByText("Open the lead pipeline")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".anc-step.is-done")).toHaveCount(4);
+    await page.getByRole("link", { name: "Open the lead pipeline" }).click();
+    await expect(page.getByRole("heading", { name: /Lead 009/ })).toBeVisible();
+
+    await page.goto("/showcase/workflow");
+    await page.getByLabel("Area").selectOption("West zone");
+    await page.getByRole("button", { name: "Send the enquiry" }).click();
+    await expect(page.locator(".anc-step.is-stopped")).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.locator(".anc-step.is-skipped")).toHaveCount(2, { timeout: 10_000 });
+  });
+
+  test("sample data stays in the browser under the showcase's own keys only", async ({ page, context }) => {
+    for (const path of samplePaths) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+    }
+    const keys = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]);
+    expect(keys.sort()).toEqual([...sampleStorageKeys].sort());
+    expect(await context.cookies()).toEqual([]);
+  });
+
+  test("the listing pages store nothing and set no cookies", async ({ page, context }) => {
+    for (const path of ["/", "/ai-assistants", "/crm", "/workflow-automation"]) await page.goto(path);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(await context.cookies()).toEqual([]);
+  });
+
+  test("a sample works when the browser blocks storage", async ({ browser }) => {
+    const context = await browser.newContext();
+    await context.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new Error("blocked");
+        }
+      });
+    });
+    const page = await context.newPage();
+    await page.goto("/showcase/assistant");
+    await expect(page.getByText("Your browser isn't letting this page save", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "When are you open?" }).click();
+    await expect(page.getByRole("list", { name: "Chat messages" })).toContainText("Monday to Saturday");
+    await context.close();
+  });
+});
+
+test.describe("sample admin", () => {
+  test("the sign-in page says to use the details we gave you, with a WhatsApp link", async ({ page }) => {
+    await page.goto("/showcase/assistant/admin");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in to the Service chat assistant sample admin");
+    await expect(page.getByText("Sign in with the details we gave you.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Ask us on WhatsApp/ })).toHaveAttribute("href", /wa\.me\/918887522416/);
+    expect(await page.locator('meta[name="robots"]').getAttribute("content")).toMatch(/noindex/);
+  });
+
+  test("the panel, its page data and prefetch files can't be opened without signing in", async ({ request }) => {
+    for (const slug of ["assistant", "crm", "workflow"]) {
+      for (const path of [
+        `/showcase/${slug}/admin/panel`,
+        `/showcase/${slug}/admin/panel.txt`,
+        `/showcase/${slug}/admin/panel/__next._full.txt`,
+        `/showcase/${slug}/admin/panel/__next.showcase.$d$slug.admin.panel.__PAGE__.txt`
+      ]) {
+        const response = await request.get(path, { maxRedirects: 0 });
+        expect(response.status(), path).toBe(302);
+        expect(response.headers().location).toBe(`/showcase/${slug}/admin`);
+      }
+    }
+  });
+
+  test("wrong details are refused with a plain message", async ({ page }) => {
+    await page.goto("/showcase/crm/admin");
+    await page.getByLabel("Admin ID").fill("not-the-id");
+    await page.getByLabel("Password").fill("not-the-password-at-all");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.locator(".anc-signin-error")).toHaveText(/isn't right|isn't available|Too many wrong tries/);
+    await expect(page).toHaveURL(/\/showcase\/crm\/admin$/);
+  });
+
+  test("signing in opens the panel with a secure session cookie, and signing out closes it", async ({ page, context }) => {
+    await signIn(page, "assistant");
+    const cookie = (await context.cookies()).find((item) => item.name === "sample_admin_session");
+    expect(cookie?.httpOnly).toBe(true);
+    expect(cookie?.secure).toBe(true);
+    expect(cookie?.sameSite).toBe("Lax");
+    expect(cookie?.path).toBe("/showcase");
+    expect((cookie?.expires ?? 0) - Date.now() / 1000).toBeGreaterThan(7.9 * 3600);
+    await expect(page.getByRole("heading", { level: 1, name: "Service chat assistant admin" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Inbox" })).toHaveAttribute("aria-selected", "true");
+    // Already signed in: the sign-in page goes straight to the panel.
+    await page.goto("/showcase/assistant/admin");
+    await expect(page).toHaveURL(/\/admin\/panel$/);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/showcase\/assistant\/admin$/);
+    await page.goto("/showcase/assistant/admin/panel");
+    await expect(page).toHaveURL(/\/showcase\/assistant\/admin$/);
+  });
+
+  test("admin edits change the sample: an approved answer, then a workflow rule", async ({ page }) => {
+    await signIn(page, "assistant");
+    await page.getByRole("tab", { name: "Answers" }).click();
+    await page.getByLabel("Question", { exact: true }).last().fill("Do you give a warranty?");
+    await page.getByLabel("Approved answer").last().fill("Repairs come with a written note of the work done.");
+    await page.getByLabel("Phrases, separated by commas").fill("warranty, guarantee");
+    await page.getByRole("button", { name: "Add answer" }).click();
+    await page.goto("/showcase/assistant");
+    await page.getByLabel("Your message").fill("Is there a guarantee?");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByRole("list", { name: "Chat messages" })).toContainText("written note of the work done");
+
+    await signIn(page, "workflow");
+    await page.getByRole("checkbox", { name: "North zone" }).uncheck();
+    await page.getByRole("button", { name: "Save rules" }).click();
+    await page.goto("/showcase/workflow");
+    await page.getByRole("button", { name: "Send the enquiry" }).click();
+    await expect(page.locator(".anc-step.is-stopped")).toHaveCount(1, { timeout: 10_000 });
+  });
+
+  for (const slug of ["assistant", "crm", "workflow"]) {
+    test(`the ${slug} admin has no accessibility violations and fits 320px`, async ({ page }) => {
+      await signIn(page, slug);
+      for (const tab of await page.getByRole("tab").all()) {
+        await tab.click();
+        const results = await new AxeBuilder({ page })
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+          .analyze();
+        expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`)).toEqual(
+          []
+        );
+      }
+      await page.setViewportSize({ width: 320, height: 720 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test("the sign-in page has no accessibility violations", async ({ page }) => {
+    await page.goto("/showcase/workflow/admin");
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+      .analyze();
+    expect(results.violations.map((violation) => violation.id)).toEqual([]);
+  });
+});
+
+test.describe("hidden and missing pages", () => {
+  test("unknown sample builds are 404s with the showcase design", async ({ page }) => {
+    const response = await page.goto("/showcase/not-a-sample");
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "We couldn't find that page." })).toBeVisible();
+    await expect(page.locator("footer")).toBeVisible();
+  });
+
+  test("no unlisted entry names reach the public pages", async ({ request }) => {
+    const robots = await (await request.get("/robots.txt")).text();
+    const unlisted = [...robots.matchAll(/^Disallow: (\/showcase\/[a-z0-9-]+)$/gm)].map((match) => match[1] ?? "");
+    const listed = await sitemapPaths(request);
+    const llms = await (await request.get("/llms.txt")).text();
+    for (const path of unlisted) {
+      expect(listed).not.toContain(path);
+      expect(llms).not.toContain(path);
+    }
+  });
+});
+
+test.describe("search and AI readiness", () => {
+  test("robots.txt allows crawling, keeps admins out and points to the sitemap", async ({ request }) => {
+    const robots = await (await request.get("/robots.txt")).text();
+    expect(robots).toContain("Allow: /");
+    expect(robots).toContain("Disallow: /showcase/*/admin");
+    expect(robots).toMatch(/Sitemap: https?:\/\/[^\s]+\/sitemap\.xml/);
+  });
+
+  test("sitemap uses the real last-modified date", async ({ request }) => {
+    const xml = await (await request.get("/sitemap.xml")).text();
+    expect(xml).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}/);
+  });
+
+  test("llms.txt lists the public builds only, with plain notes", async ({ request }) => {
+    const response = await request.get("/llms.txt");
+    expect(response.headers()["content-type"]).toContain("text/plain");
+    const text = await response.text();
+    expect(text).toContain("# AgentNine Studio Automation Showcase");
+    for (const name of ["LumanGuide", "OmniCrew AI", "Service chat assistant", "Lead pipeline", "Enquiry workflow"])
+      expect(text).toContain(name);
+    expect(text).toContain("Sign-in needed");
+    expect(text).toContain("paid separately");
+    expect(text).not.toMatch(/demo/i);
+  });
+
+  test("structured data: Organization, WebSite and ItemList on home, breadcrumbs inside", async ({ page }) => {
+    await page.goto("/");
+    const home = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
+    expect(home.map((node: { "@type": string }) => node["@type"])).toEqual(["Organization", "WebSite", "ItemList"]);
+    expect(home[2].numberOfItems).toBe(5);
+
+    await page.goto("/crm");
+    const section = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
+    expect(section.map((node: { "@type": string }) => node["@type"])).toEqual(["BreadcrumbList", "ItemList"]);
+
+    await page.goto("/showcase/crm");
+    const sample = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
+    expect(sample[0]["@type"]).toBe("BreadcrumbList");
+    expect(sample[0].itemListElement.map((item: { name: string }) => item.name)).toEqual([
+      "Home",
+      "CRM and lead follow-up",
+      "Lead pipeline"
+    ]);
+  });
+
+  test("the share image is a PNG", async ({ request }) => {
+    const response = await request.get("/opengraph-image");
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toBe("image/png");
+  });
+});
+
+test.describe("security", () => {
+  test("/terms and /privacy redirect to the Studio site; /showcase and old build pages go home", async ({ request }) => {
+    for (const [path, target] of [
+      ["/terms", "https://agentninestudio.com/terms"],
+      ["/privacy", "https://agentninestudio.com/privacy"],
+      ["/showcase", "/"],
+      ["/builds/omnicrew-ai", "/"]
+    ] as const) {
+      const response = await request.get(path, { maxRedirects: 0 });
+      expect(response.status(), path).toBe(301);
+      expect(new URL(response.headers().location ?? "", "http://x").href.replace("http://x", "")).toBe(target);
+    }
+  });
+
+  test("every page carries the security headers", async ({ request }) => {
+    for (const path of ["/", "/showcase/assistant", "/showcase/assistant/admin", "/sitemap.xml"]) {
+      const headers = (await request.get(path)).headers();
+      expect(headers["content-security-policy"]).toContain("default-src 'self'");
+      expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+      expect(headers["content-security-policy"]).toContain("object-src 'none'");
+      expect(headers["x-content-type-options"]).toBe("nosniff");
+      expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+      expect(headers["x-frame-options"]).toBe("DENY");
+      expect(headers["permissions-policy"]).toMatch(/camera=\(\).*microphone=\(\).*geolocation=\(\).*payment=\(\)/);
+      expect(headers["strict-transport-security"]).toContain("max-age=");
+      expect(headers["cross-origin-opener-policy"]).toBe("same-origin");
+      expect(headers["x-powered-by"]).toBeUndefined();
+    }
+  });
+
+  test("the sign-in values appear nowhere in the exported site", () => {
+    const creds = devVars();
+    test.skip(!creds, "No .dev.vars to check against.");
+    if (!creds) return;
+    const files = filesIn(join(process.cwd(), "out"), () => true);
+    expect(files.length).toBeGreaterThan(20);
+    for (const file of files) {
+      const content = readFileSync(file).toString("latin1");
+      expect(content.includes(creds.password), file).toBe(false);
+      expect(content.includes(creds.id), file).toBe(false);
+      expect(content.includes("SAMPLE_ADMIN_PASSWORD"), file).toBe(false);
+    }
+  });
+
+  test("the outside tools' details aren't bundled into browser scripts", async ({ request }) => {
+    const llms = await (await request.get("/llms.txt")).text();
+    expect(llms).toContain("omnicrew-ai.vercel.app");
+    const bundle = filesIn(join(process.cwd(), "out", "_next", "static"), (file) => file.endsWith(".js"))
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
+    expect(bundle).not.toContain("omnicrew-ai.vercel.app");
+    expect(bundle).not.toContain("lumanguide-app.streamlit.app");
+  });
+});
+
+test.describe("motion and keyboard", () => {
+  test("reduced motion turns off smooth scrolling and hover movement", async ({ browser }) => {
+    const context = await browser.newContext({ reducedMotion: "reduce" });
+    const page = await context.newPage();
+    await page.goto("/");
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe("auto");
+    expect(
+      await page
+        .locator(".anc-button")
+        .first()
+        .evaluate((element) => getComputedStyle(element).transitionDuration)
+    ).toBe("0s");
+    await context.close();
+  });
+
+  test("the skip link is the first stop and shows a focus ring", async ({ page }) => {
+    await page.goto("/");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to content" });
+    await expect(skip).toBeFocused();
+    expect(await skip.evaluate((element) => getComputedStyle(element).top)).toBe("8px");
+  });
+
+  test("the chat works from the keyboard", async ({ page }) => {
+    await page.goto("/showcase/assistant");
+    await page.getByLabel("Your message").focus();
+    await page.keyboard.type("When are you open?");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("list", { name: "Chat messages" })).toContainText("Monday to Saturday");
+    const outline = await page.getByLabel("Your message").evaluate((element) => getComputedStyle(element).outlineStyle);
+    expect(outline).not.toBe("none");
+  });
+
+  test("the phone menu opens, closes on Escape and returns focus", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(page.getByRole("button", { name: "Close menu" })).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
+  });
+
+  test("tap targets are at least 44px on phones", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of knownPublicPaths) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("a[href], button, input, select, summary")]
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            if (box.width === 0 || box.height === 0) return false;
+            if (element.closest("p")) return false; // links inside a sentence are exempt (WCAG 2.5.8)
+            if (
+              element instanceof HTMLInputElement &&
+              (element.type === "radio" || element.type === "checkbox" || element.type === "hidden")
+            )
+              return false;
+            return box.height < 44 && !element.classList.contains("anc-skip");
+          })
+          .map(
+            (element) =>
+              `${element.tagName} ${element.textContent?.trim().slice(0, 40)} ${Math.round(element.getBoundingClientRect().height)}px`
+          )
+      );
+      expect(small, path).toEqual([]);
+    }
+  });
+});

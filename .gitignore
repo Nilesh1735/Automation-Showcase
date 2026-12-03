@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment (only .env.example is committed)
+.env
+.env*
+!.env.example
+
+# Tests
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+coverage/
+lighthouse/
+
+# Vercel
+.vercel
+
+# OS and editors
+.DS_Store
+Thumbs.db
+*.log
+
+# Local agent settings
+.claude/
+screenshots/
+
+# Cloudflare (local function variables and wrangler state)
+.dev.vars
+.wrangler/

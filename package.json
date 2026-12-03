@@ -1,0 +1,44 @@
+{
+  "name": "agentnine-studio-automation-showcase",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AgentNine Studio Automation Showcase: AI assistants, workflow automation and CRM builds to try live.",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev --port 3003",
+    "build": "next build",
+    "postbuild": "node scripts/write-cloudflare-files.mjs",
+    "start": "wrangler pages dev --ip 127.0.0.1 --port 3003",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "lucide-react": "0.555.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.9",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.170.0"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "8.5.33"
+    },
+    "ws": "8.23.1"
+  }
+}

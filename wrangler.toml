@@ -1,0 +1,5 @@
+# Cloudflare Pages: the static export in out/ plus the sample admin functions in functions/.
+name = "agentnine-automation-showcase"
+pages_build_output_dir = "out"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
