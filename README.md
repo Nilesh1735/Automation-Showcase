@@ -41,7 +41,7 @@ Other scripts: `node scripts/capture-sample-shots.mjs` recaptures the sample bui
 
 ## The data file
 
-Every entry lives in one server-only file, `lib/showcase.ts`. Each has: `slug`, `name`, `section`, `label`, a one-line `description`, a `screenshot`, the `addressBar` text, `liveUrl`, `kind` (`site` or `sample-build`), `needsSignIn` and `public`.
+Every entry lives in one server-only file, `lib/showcase.ts`. Each has: `slug`, `name`, `section`, `label`, a one-line `description`, a `screenshot`, the `addressBar` text, `liveUrl`, `kind` (`site` or `sample-build`), `needsSignIn`, `tryLive` and `builtWith` (for the builds tables), `builtByFounder` and `public`.
 
 Rules:
 
@@ -61,7 +61,7 @@ Labels, one per card:
 1. Take a screenshot of the top of the tool's home page at 1440×900 (2× density), hide floating widgets and cookie banners, and save it as a 1600×1000 webp in `assets/work/`. Give a recaptured image a new file name.
 2. Import it in `lib/showcase.ts` and add one object to `showcaseEntries`. Take the one line from the tool's own site; don't invent features, prices, ratings, users, client names or results.
 3. Set `needsSignIn: true` if a visitor can't use it without an account. The card then adds "Sign-in needed. Ask us on WhatsApp for access."
-4. Update `siteUpdated` in `lib/site.ts` and `knownPublicPaths` in `e2e/site.spec.ts`.
+4. Give its page a date in `lib/page-dates.ts` and add it to `knownPublicPaths` in `e2e/site.spec.ts`.
 5. Run the checks below.
 
 ## The sample builds
@@ -93,12 +93,14 @@ The sign-in page says "Sign in with the details we gave you" and links to WhatsA
 - `/showcase/<slug>`: a sample build, with its notice bar and notes on what a real build adds.
 - `/showcase/<slug>/admin` (sign-in, noindex) and `/showcase/<slug>/admin/panel` (signed in only, noindex).
 - Redirects (301): `/terms` and `/privacy` to agentninestudio.com; `/showcase`, `/builds` and `/builds/*` to `/`.
+- `/crm/existing-or-custom-crm`: a comparison page, "Your existing CRM or a custom CRM?" (`lib/comparison-pages.ts`, `components/ComparisonPage.tsx`), linked from `/crm`.
 - `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/manifest.webmanifest`, the share image at `/opengraph-image`, and a 404 page in the same design.
 
 ## Search, AI answers and security
 
 - Every public page has its own title (ending "| AgentNine Studio"), description, canonical link, Open Graph and Twitter tags.
-- Structured data (`lib/structured-data.tsx`): Organization and WebSite on the home page, an ItemList of the entries on the home and section pages, and a BreadcrumbList on inner pages. No ratings, reviews, prices or offers.
+- Structured data (`lib/structured-data.tsx`): on every public page, the Studio's Organization (founder, employees, Varanasi address, `areaServed: "Worldwide"`), the WebSite and two Person entries, using the main site's `@id`s; then an ItemList of the entries on the home and section pages, a BreadcrumbList on inner pages, and WebPage and FAQPage on comparison pages. The team comes from `lib/studio-team.ts`, copied from the Studio site. No ratings, reviews, prices or offers.
+- Each page's sitemap date is in `lib/page-dates.ts`; `tests/page-dates.test.ts` fails when a page has no date or a date has no page.
 - Security headers on every response (`scripts/cloudflare-routes.mjs`, written to `out/_headers`): a Content-Security-Policy that allows only this site (`frame-ancestors 'none'`, `object-src 'none'`, `connect-src 'self'`), Strict-Transport-Security, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin` and a Permissions-Policy that turns off camera, microphone, geolocation and payment.
   - The CSP allows `'unsafe-inline'` for scripts because the pages are static: Next.js writes its page data into inline scripts. Nothing renders visitor input as HTML.
 - No analytics, tracking, cookie banner or third-party requests. What the site stores is listed in [PRODUCT.md](PRODUCT.md#privacy).

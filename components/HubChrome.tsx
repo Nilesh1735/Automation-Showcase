@@ -3,6 +3,7 @@ import Link from "next/link";
 import { HubMenu } from "@/components/HubMenu";
 import { publicSections } from "@/lib/showcase";
 import {
+  automationServiceUrl,
   hubName,
   hubShortName,
   studioName,
@@ -136,13 +137,11 @@ export function HubFooter({ onHome = false }: { onHome?: boolean }) {
           <h2>{studioName}</h2>
           <a href={studioUrl}>agentninestudio.com</a>
           <a href={studioProcessUrl}>How we work</a>
-          {studioServices
-            .filter((service) => !service.current)
-            .map((service) => (
-              <a key={service.name} href={service.href}>
-                {service.name}
-              </a>
-            ))}
+          {studioServices.map((service) => (
+            <a key={service.name} href={service.current ? automationServiceUrl : service.href}>
+              {service.name}
+            </a>
+          ))}
         </div>
         <div>
           <h2>Legal</h2>

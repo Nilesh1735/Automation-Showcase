@@ -25,6 +25,6 @@ Launch steps for `automation.agentninestudio.com`. Mark each step done as it hap
 
 ## After launch
 
-- When an entry is added or made public, update `siteUpdated` in `lib/site.ts` and `knownPublicPaths` in `e2e/site.spec.ts`, then push. Cloudflare rebuilds on every push to `main`.
+- When an entry is added or made public, give its page a date in `lib/page-dates.ts` and update `knownPublicPaths` in `e2e/site.spec.ts`, then push. Cloudflare rebuilds on every push to `main`.
 - Changing `SAMPLE_ADMIN_PASSWORD` signs everyone out of the sample admins. Redeploy after changing a variable.
 - Preview deployments (other branches) get their own `*.pages.dev` address. They use the Preview variables; add `NEXT_PUBLIC_SITE_URL` there too if previews should have correct share links.

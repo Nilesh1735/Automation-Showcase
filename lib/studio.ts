@@ -8,6 +8,16 @@ export const studioUrl = "https://agentninestudio.com";
 export const studioProcessUrl = `${studioUrl}/offers#process`;
 export const studioTermsUrl = `${studioUrl}/terms`;
 export const studioPrivacyUrl = `${studioUrl}/privacy`;
+export const studioAboutUrl = `${studioUrl}/about`;
+export const studioFeesUrl = `${studioUrl}/offers`;
+/** The Studio's page for the service this showcase belongs to. */
+export const automationServiceUrl = `${studioUrl}/services/ai-crm-automation`;
+
+/** Owner, 3 December 2026: for structured data and llms.txt only, never the hero or footer. */
+export const studioCity = "Varanasi";
+export const studioRegion = "Uttar Pradesh";
+export const studioCountryCode = "IN";
+export const studioLocationLine = "AgentNine Studio is based in Varanasi, India, and works with clients across India and abroad.";
 
 export const hubName = "AgentNine Studio Automation Showcase";
 export const hubShortName = "Automation Showcase";

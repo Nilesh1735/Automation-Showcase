@@ -5,7 +5,7 @@ import { realBuildNotes, SampleExperience, SampleNotice } from "@/components/sam
 import { isSampleSlug } from "@/lib/sample-builds";
 import { getHubPageEntry, hubPageEntries, isListed, publicSections } from "@/lib/showcase";
 import { shareMetadata } from "@/lib/site";
-import { breadcrumb, JsonLd } from "@/lib/structured-data";
+import { breadcrumb, JsonLd, siteGraph } from "@/lib/structured-data";
 
 type ShowcasePageProps = { params: Promise<{ slug: string }> };
 
@@ -55,6 +55,7 @@ export default async function ShowcasePage({ params }: ShowcasePageProps) {
       {section && (
         <JsonLd
           graph={[
+            ...siteGraph,
             breadcrumb([
               { name: "Home", path: "/" },
               { name: section.title, path: section.href },

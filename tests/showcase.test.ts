@@ -27,6 +27,8 @@ function fixture(overrides: Partial<ShowcaseEntry>): ShowcaseEntry {
     screenshot: null,
     liveUrl: "https://example.com/",
     kind: "site",
+    tryLive: "Open it and look around.",
+    builtWith: "Next.js",
     public: true,
     ...overrides
   };

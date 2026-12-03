@@ -31,6 +31,18 @@ Part of AgentNine Studio (agentninestudio.com), "from the team behind AgentNine"
 - No testimonials, client names, user counts, prices or results. Do not invent them.
 - Screenshots of the two tools are the team's own captures from the Studio site (`Nilesh1735/testans`, `public/work/*-v2.webp`).
 
+## Search and AI answers
+
+The owner approved this SEO pass on 3 December 2026, matching the Studio site's commit `00228d5` (Nilesh1735/testans):
+
+- **People**: Nilesh Raj (Founder & Tech Lead) and Mohd Ali Sibtain (Marketing Lead) are `Person` entries in the structured data on every public page, with the main site's `@id`s (`https://agentninestudio.com/about#nilesh-raj`, `#mohd-ali-sibtain`) and their approved profiles as `sameAs`. Names, roles and bios are copied from the Studio's `src/lib/studio-team.ts` into `lib/studio-team.ts`; never retype them. LumanGuide and OmniCrew AI name Nilesh as a creator, since he built them.
+- **Location**: "AgentNine Studio is based in Varanasi, India, and works with clients across India and abroad." It appears only in the structured data (the Organization's `address` and `areaServed: "Worldwide"`) and `llms.txt`, never in a hero or footer.
+- **Dates**: each public page has its own last-changed date in `lib/page-dates.ts`, taken from `git log` of its source. Change a date only when that page's content changes. A unit test fails when a sitemap page has no date or a date has no page.
+- **Tables**: the home and section pages list their builds in a table: label, what it does, what you can try live and what it's built with. Built-with facts: Streamlit (LumanGuide) and CrewAI, FastAPI and React (OmniCrew AI) from the Studio's PRODUCT.md; the sample builds are Next.js and React running in the visitor's browser.
+- **Comparison page**: `/crm/existing-or-custom-crm`, "Your existing CRM or a custom CRM?", written by Nilesh Raj, linked from `/crm`. It uses only the Studio's approved CRM lines (set up and customise existing CRMs or build a custom one; what can connect depends on each platform's access, confirmed before work starts; messaging, API usage and subscriptions are paid separately). It names no CRM vendors, prices or limits.
+- **Price**: the Studio's one approved figure ("Most projects start from ₹15,999.") stays on the Studio site's Ways to work page. This site still shows no prices; the comparison page links to Ways to work instead.
+- Every page's footer links to the Studio's service page, https://agentninestudio.com/services/ai-crm-automation. `robots.txt` lets every crawler in, AI crawlers included, and keeps out only the sample admins, `/api/` and unlisted samples.
+
 ## Contact and links
 
 - WhatsApp: https://wa.me/918887522416 (the Studio's Indian number). The number is never shown as text.

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BuildsTable } from "@/components/BuildsTable";
 import { ClosingBand, HubFooter, HubHeader } from "@/components/HubChrome";
 import { SectionCards } from "@/components/ShowcaseCards";
+import { comparisonsFor } from "@/lib/comparison-pages";
 import { type ShowcaseSectionId, sectionWithPage } from "@/lib/showcase";
 import { shareMetadata } from "@/lib/site";
-import { breadcrumb, entryList, JsonLd } from "@/lib/structured-data";
+import { breadcrumb, entryList, JsonLd, siteGraph } from "@/lib/structured-data";
 
 /**
  * A section's own page (/ai-assistants, /crm, /workflow-automation). It exists only once the section has more
@@ -26,11 +28,13 @@ export function sectionPageMetadata(id: ShowcaseSectionId): Metadata {
 export function SectionPage({ id }: { id: ShowcaseSectionId }) {
   const section = sectionWithPage(id);
   if (!section) notFound();
+  const comparisons = comparisonsFor(id);
 
   return (
     <>
       <JsonLd
         graph={[
+          ...siteGraph,
           breadcrumb([
             { name: "Home", path: "/" },
             { name: section.title, path: `/${id}` }
@@ -49,12 +53,26 @@ export function SectionPage({ id }: { id: ShowcaseSectionId }) {
               <Link className="anc-button anc-button-ghost" href="/">
                 All builds
               </Link>
+              {comparisons.map((page) => (
+                <Link key={page.path} className="anc-button anc-button-ghost" href={page.path}>
+                  {page.title}
+                </Link>
+              ))}
             </div>
           </div>
         </section>
         <section className="anc-section anc-section-top" aria-label={`${section.title} builds`}>
           <div className="anc-wrap">
             <SectionCards entries={section.entries} preloadFirst heading="h2" />
+          </div>
+        </section>
+        <section className="anc-section anc-section-tint" aria-labelledby="at-a-glance-title">
+          <div className="anc-wrap">
+            <div className="anc-heading">
+              <h2 id="at-a-glance-title">{section.title} at a glance</h2>
+              <p>What each build does, what you can try live and what it&apos;s built with.</p>
+            </div>
+            <BuildsTable entries={section.entries} caption={`${section.title} builds`} />
           </div>
         </section>
         <ClosingBand />

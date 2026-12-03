@@ -15,20 +15,23 @@ export const sampleBuilds = [
     name: "Service chat assistant",
     section: "ai-assistants",
     description:
-      "A chat assistant for a home-repair and AC service. It answers common questions from approved answers and hands the chat to the team when it can't."
+      "A chat assistant for a home-repair and AC service. It answers common questions from approved answers and hands the chat to the team when it can't.",
+    tryLive: "Ask about opening hours or booking a visit, or ask for a person."
   },
   {
     slug: "crm",
     name: "Lead pipeline",
     section: "crm",
     description:
-      "Leads from the website form and WhatsApp on one board, moved from New to Won, with follow-up reminders for what's due today."
+      "Leads from the website form and WhatsApp on one board, moved from New to Won, with follow-up reminders for what's due today.",
+    tryLive: "Add a lead, move it along the board and clear today's follow-ups."
   },
   {
     slug: "workflow",
     name: "Enquiry workflow",
     section: "workflow-automation",
-    description: "Send an enquiry and watch it get checked, added to the CRM and given a follow-up, one step at a time."
+    description: "Send an enquiry and watch it get checked, added to the CRM and given a follow-up, one step at a time.",
+    tryLive: "Send a sample enquiry and watch each step run."
   }
 ] as const;
 

@@ -14,6 +14,7 @@ const knownPublicPaths = [
   "/",
   "/ai-assistants",
   "/crm",
+  "/crm/existing-or-custom-crm",
   "/workflow-automation",
   "/showcase/assistant",
   "/showcase/crm",
@@ -434,12 +435,34 @@ test.describe("search and AI readiness", () => {
     const robots = await (await request.get("/robots.txt")).text();
     expect(robots).toContain("Allow: /");
     expect(robots).toContain("Disallow: /showcase/*/admin");
+    expect(robots).toContain("Disallow: /api/");
+    expect(robots).not.toMatch(/^Disallow: \/$/m);
+    expect(robots).not.toMatch(/GPTBot|ClaudeBot|PerplexityBot|Google-Extended|CCBot/);
     expect(robots).toMatch(/Sitemap: https?:\/\/[^\s]+\/sitemap\.xml/);
   });
 
-  test("sitemap uses the real last-modified date", async ({ request }) => {
+  test("sitemap gives every public page its own date and leaves the admins out", async ({ request }) => {
     const xml = await (await request.get("/sitemap.xml")).text();
-    expect(xml).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}/);
+    const urls = [...xml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((match) => match[1] ?? "");
+    expect(urls).toHaveLength(knownPublicPaths.length);
+    for (const url of urls) expect(url).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+    expect(xml).not.toContain("/admin");
+  });
+
+  test("llms.txt lists every public page, the location, the team and the Studio's service page", async ({ request }) => {
+    const text = await (await request.get("/llms.txt")).text();
+    const own = (url: URL) => url.hostname.startsWith("automation.") || url.hostname === "localhost";
+    const urls = new Set(
+      [...text.matchAll(/https?:\/\/[^\s)]+/g)]
+        .map((match) => new URL(match[0]))
+        .filter(own)
+        .map((url) => url.pathname)
+    );
+    for (const path of knownPublicPaths) expect(urls.has(path), path).toBe(true);
+    expect(text).toContain("based in Varanasi, India, and works with clients across India and abroad");
+    expect(text).toContain("https://agentninestudio.com/services/ai-crm-automation");
+    expect(text).toContain("Nilesh Raj, Founder & Tech Lead");
+    expect(text).toContain("Mohd Ali Sibtain, Marketing Lead");
   });
 
   test("llms.txt lists the public builds only, with plain notes", async ({ request }) => {
@@ -454,24 +477,128 @@ test.describe("search and AI readiness", () => {
     expect(text).not.toMatch(/demo/i);
   });
 
-  test("structured data: Organization, WebSite and ItemList on home, breadcrumbs inside", async ({ page }) => {
-    await page.goto("/");
-    const home = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
-    expect(home.map((node: { "@type": string }) => node["@type"])).toEqual(["Organization", "WebSite", "ItemList"]);
-    expect(home[2].numberOfItems).toBe(5);
+  test("structured data: the Studio, its team and the hub on every page, then each page's own nodes", async ({ page }) => {
+    // biome-ignore lint/suspicious/noExplicitAny: JSON-LD nodes are loose objects.
+    type Node = Record<string, any>;
+    const graphOf = async (path: string): Promise<Node[]> => {
+      await page.goto(path);
+      return JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
+    };
+    const organizationId = "https://agentninestudio.com/#organization";
+    const nilesh = "https://agentninestudio.com/about#nilesh-raj";
+    const ali = "https://agentninestudio.com/about#mohd-ali-sibtain";
 
-    await page.goto("/crm");
-    const section = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
-    expect(section.map((node: { "@type": string }) => node["@type"])).toEqual(["BreadcrumbList", "ItemList"]);
+    for (const path of knownPublicPaths) {
+      const graph = await graphOf(path);
+      expect(
+        graph.slice(0, 4).map((node) => node["@type"]),
+        path
+      ).toEqual(["Organization", "WebSite", "Person", "Person"]);
+      const [organization, website, founder, lead] = graph as [Node, Node, Node, Node];
+      expect(organization["@id"]).toBe(organizationId);
+      expect(organization.founder).toEqual({ "@id": nilesh });
+      expect(organization.employee).toEqual([{ "@id": nilesh }, { "@id": ali }]);
+      expect(organization.address).toMatchObject({ addressLocality: "Varanasi", addressRegion: "Uttar Pradesh", addressCountry: "IN" });
+      expect(organization.areaServed).toBe("Worldwide");
+      expect(website.publisher).toEqual({ "@id": organizationId });
+      expect([founder["@id"], founder.jobTitle, lead["@id"], lead.jobTitle]).toEqual([
+        nilesh,
+        "Founder & Tech Lead",
+        ali,
+        "Marketing Lead"
+      ]);
+      for (const person of [founder, lead]) {
+        expect(person.sameAs).not.toContain(person.url);
+        expect(new Set(person.sameAs).size).toBe(person.sameAs.length);
+      }
+    }
 
-    await page.goto("/showcase/crm");
-    const sample = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
-    expect(sample[0]["@type"]).toBe("BreadcrumbList");
-    expect(sample[0].itemListElement.map((item: { name: string }) => item.name)).toEqual([
-      "Home",
-      "CRM and lead follow-up",
-      "Lead pipeline"
+    const home = (await graphOf("/")).slice(4);
+    expect(home.map((node) => node["@type"])).toEqual(["ItemList"]);
+    const items: Node[] = home[0]?.itemListElement.map((element: Node) => element.item);
+    expect(items).toHaveLength(5);
+    for (const item of items) {
+      const creators = JSON.stringify(item.creator);
+      expect(creators).toContain(organizationId);
+      expect(creators.includes(nilesh), item.name).toBe(["LumanGuide", "OmniCrew AI"].includes(item.name));
+    }
+
+    const section = (await graphOf("/crm")).slice(4);
+    expect(section.map((node) => node["@type"])).toEqual(["BreadcrumbList", "ItemList"]);
+
+    const sample = (await graphOf("/showcase/crm")).slice(4);
+    expect(sample[0]?.["@type"]).toBe("BreadcrumbList");
+    expect(sample[0]?.itemListElement.map((item: Node) => item.name)).toEqual(["Home", "CRM and lead follow-up", "Lead pipeline"]);
+  });
+
+  test("the comparison page answers first, has a byline and its FAQ data matches the page word for word", async ({ page }) => {
+    await page.goto("/crm/existing-or-custom-crm");
+    await expect(page.locator(".anc-hero .anc-lead")).toContainText("Setting up the CRM you already use suits most teams");
+    await expect(page.locator(".anc-byline")).toHaveText("Written by Nilesh Raj, Founder & Tech Lead. Updated 3 December 2026.");
+    await expect(page.locator(".anc-byline time")).toHaveAttribute("datetime", "2026-12-03");
+    const table = page.getByRole("table", { name: "Your existing CRM compared with a custom CRM" });
+    await expect(table.getByRole("rowheader")).toHaveText([
+      "What it is",
+      "Set-up",
+      "Running costs",
+      "Fitting your workflow",
+      "Connecting your tools",
+      "Ownership"
     ]);
+    const graph = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}")["@graph"];
+    const webPage = graph.find((node: { "@type": string }) => node["@type"] === "WebPage");
+    expect(webPage.author).toEqual({ "@id": "https://agentninestudio.com/about#nilesh-raj" });
+    expect(webPage.dateModified).toBe("2026-12-03");
+    const faq = graph.find((node: { "@type": string }) => node["@type"] === "FAQPage");
+    expect(faq.mainEntity.length).toBeGreaterThanOrEqual(3);
+    const main = page.locator("main");
+    for (const question of faq.mainEntity) {
+      await expect(main.getByRole("heading", { level: 3, name: question.name, exact: true })).toBeVisible();
+      await expect(main.getByText(question.acceptedAnswer.text, { exact: true })).toBeVisible();
+    }
+    await page.goto("/crm");
+    await page.getByRole("link", { name: "Your existing CRM or a custom CRM?" }).click();
+    await expect(page).toHaveURL(/\/crm\/existing-or-custom-crm$/);
+  });
+
+  test("the home and section pages list their builds in a table with a caption and header scopes", async ({ page }) => {
+    for (const [path, rows] of [
+      ["/", 5],
+      ["/ai-assistants", 2],
+      ["/crm", 1],
+      ["/workflow-automation", 2]
+    ] as const) {
+      await page.goto(path);
+      const table = page.locator("table.anc-table");
+      await expect(table).toHaveCount(1);
+      await expect(table.locator("caption")).not.toBeEmpty();
+      await expect(table.locator("thead th[scope=col]")).toHaveCount(5);
+      await expect(table.locator("tbody th[scope=row]")).toHaveCount(rows);
+    }
+    await page.goto("/");
+    const omnicrew = page.locator("table.anc-table tr", { has: page.getByRole("rowheader", { name: "OmniCrew AI" }) });
+    await expect(omnicrew.locator('td[data-label="Built with"]')).toHaveText("CrewAI, FastAPI and React");
+    await expect(omnicrew.locator('td[data-label="Label"]')).toHaveText("Our own site");
+  });
+
+  test("every page links to the Studio's AI, CRM and automation service page", async ({ page }) => {
+    for (const path of [...knownPublicPaths, "/showcase/crm/admin", "/not-a-page"]) {
+      await page.goto(path);
+      await expect(page.locator('a[href="https://agentninestudio.com/services/ai-crm-automation"]'), path).toHaveCount(1);
+    }
+  });
+
+  test("key content is in the HTML before any script runs", async ({ request }) => {
+    for (const [path, text] of [
+      ["/", "Every build at a glance"],
+      ["/crm/existing-or-custom-crm", "Can you work with the CRM we already use?"],
+      ["/showcase/assistant", "It answers common questions from approved answers"],
+      ["/showcase/crm", "Leads from the website form and WhatsApp on one board"],
+      ["/showcase/workflow", "Send an enquiry and watch it get checked"]
+    ] as const) {
+      const html = await (await request.get(path)).text();
+      expect(html.replace(/<script[\s\S]*?<\/script>/g, ""), path).toContain(text);
+    }
   });
 
   test("the share image is a PNG", async ({ request }) => {
