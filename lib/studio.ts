@@ -51,7 +51,7 @@ export const studioServices: StudioService[] = [
   {
     name: "Apps and business software",
     short: "Apps & software",
-    summary: "Product planning and interface design, then the build: web apps, SaaS, internal tools and mobile apps.",
+    summary: "Product planning and interface design, then the build: web apps, SaaS, dashboards and internal tools.",
     href: `${studioUrl}/services/apps-and-business-software`,
     current: false,
     linkText: "See the service"
