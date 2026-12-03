@@ -6,23 +6,23 @@ Line numbers refer to commit b775b03.
 
 ## Summary
 
-| Area | Status | Action |
-| --- | --- | --- |
-| Package licences | Clean | Notices file now generated at build time and linked in the footer |
-| Fonts | Clean | Geist (SIL OFL 1.1); licence sits beside the share-image font and in the notices file |
-| Media | Clean | All screenshots, sample captures, marks and icons are the team's own; Lucide icons are ISC |
-| Trademarks | Fixed | Ownership line for named platforms added to the notices file |
-| Real names | Decision | Ali's bio names client brands in structured data; needs written OK (decision 3) |
-| Sample labelling | Clean | Sample builds say they are samples; data is neutral (Customer 1, Lead 004), no prices |
-| Claims | Clean | No figures, ratings, reviews, user counts or testimonials |
-| Privacy (DPDP) | Decision | Studio privacy notice says the sign-in cookie lasts "for that session"; it lasts 8 hours (decision 1) |
-| AI disclosure | Fixed / decision | Sample chat now says replies are automatic; LumanGuide card does not say it uses AI (decision 4) |
-| Accessibility | Clean | axe runs on every page in Playwright, desktop and phone |
-| Secrets | Clean | Only `.env.example` with empty values was ever committed; no secret values in `out/` |
-| Admin sign-in | Fixed | Panel guard could be walked around; now normalised and run at the root |
-| Sign-in endpoints | Fixed | Cross-site posts and over-long fields refused |
-| Security headers | Fixed | CSP tightened (`script-src-attr 'none'`, no `blob:` images) |
-| Dependencies | Clean | `npm audit`: 0 vulnerabilities; optional upgrades listed (decision 6) |
+| Area              | Status           | Action                                                                                                |
+| ----------------- | ---------------- | ----------------------------------------------------------------------------------------------------- |
+| Package licences  | Clean            | Notices file now generated at build time and linked in the footer                                     |
+| Fonts             | Clean            | Geist (SIL OFL 1.1); licence sits beside the share-image font and in the notices file                 |
+| Media             | Clean            | All screenshots, sample captures, marks and icons are the team's own; Lucide icons are ISC            |
+| Trademarks        | Fixed            | Ownership line for named platforms added to the notices file                                          |
+| Real names        | Decision         | Ali's bio names client brands in structured data; needs written OK (decision 3)                       |
+| Sample labelling  | Clean            | Sample builds say they are samples; data is neutral (Customer 1, Lead 004), no prices                 |
+| Claims            | Clean            | No figures, ratings, reviews, user counts or testimonials                                             |
+| Privacy (DPDP)    | Decision         | Studio privacy notice says the sign-in cookie lasts "for that session"; it lasts 8 hours (decision 1) |
+| AI disclosure     | Fixed / decision | Sample chat now says replies are automatic; LumanGuide card does not say it uses AI (decision 4)      |
+| Accessibility     | Clean            | axe runs on every page in Playwright, desktop and phone                                               |
+| Secrets           | Clean            | Only `.env.example` with empty values was ever committed; no secret values in `out/`                  |
+| Admin sign-in     | Fixed            | Panel guard could be walked around; now normalised and run at the root                                |
+| Sign-in endpoints | Fixed            | Cross-site posts and over-long fields refused                                                         |
+| Security headers  | Fixed            | CSP tightened (`script-src-attr 'none'`, no `blob:` images)                                           |
+| Dependencies      | Clean            | `npm audit`: 0 vulnerabilities; optional upgrades listed (decision 6)                                 |
 
 ## Findings
 
@@ -148,13 +148,13 @@ Line numbers refer to commit b775b03.
 Run in a clean LF clone (`git -c core.autocrlf=false clone`) after `npm ci`, with
 `NEXT_PUBLIC_SITE_URL=https://automation.agentninestudio.com`, a throwaway `.dev.vars` and `CI=true`.
 
-| Check | Result |
-| --- | --- |
-| `npm run lint` | Pass, 80 files |
-| `npm run typecheck` | Pass |
-| `npm test` | 75 of 75 pass (6 files) |
-| `npm run build` | Pass; 133 files in `out/`, notices file written |
-| `npm audit --omit=dev --audit-level=high` | 0 vulnerabilities |
-| `npx playwright test` (desktop 1440, phone 390, axe on every page) | 156 pass; 4 phone tests passed on retry and pass first time when rerun alone (load during the parallel run) |
-| Secrets in `out/` | None of the `.dev.vars` values or variable names in any of the 133 files |
-| Preview at 375 px | No sideways scroll on `/showcase/assistant` or `/crm/existing-or-custom-crm`; chat disclosure and footer notices link shown; `/showcase//crm/admin/Panel` sends to the sign-in page |
+| Check                                                              | Result                                                                                                                                                                              |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`                                                     | Pass, 80 files                                                                                                                                                                      |
+| `npm run typecheck`                                                | Pass                                                                                                                                                                                |
+| `npm test`                                                         | 75 of 75 pass (6 files)                                                                                                                                                             |
+| `npm run build`                                                    | Pass; 133 files in `out/`, notices file written                                                                                                                                     |
+| `npm audit --omit=dev --audit-level=high`                          | 0 vulnerabilities                                                                                                                                                                   |
+| `npx playwright test` (desktop 1440, phone 390, axe on every page) | 156 pass; 4 phone tests passed on retry and pass first time when rerun alone (load during the parallel run)                                                                         |
+| Secrets in `out/`                                                  | None of the `.dev.vars` values or variable names in any of the 133 files                                                                                                            |
+| Preview at 375 px                                                  | No sideways scroll on `/showcase/assistant` or `/crm/existing-or-custom-crm`; chat disclosure and footer notices link shown; `/showcase//crm/admin/Panel` sends to the sign-in page |
