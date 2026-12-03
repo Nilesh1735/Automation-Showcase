@@ -10,7 +10,7 @@ type AdminPageProps = { params: Promise<{ slug: string }> };
 
 // Built ahead of time: the sign-in page for a sample build's admin. The sign-in itself runs as a Cloudflare Pages
 // Function (functions/api/sample-admin/sign-in.ts), and the panel at ./panel is served only with a valid session
-// (functions/showcase/_middleware.ts).
+// (functions/_middleware.ts).
 export const dynamicParams = false;
 
 export function generateStaticParams() {

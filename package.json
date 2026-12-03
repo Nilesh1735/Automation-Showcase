@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "next dev --port 3003",
+    "prebuild": "node scripts/write-third-party-notices.mjs",
     "build": "next build",
     "postbuild": "node scripts/write-cloudflare-files.mjs",
     "start": "wrangler pages dev --ip 127.0.0.1 --port 3003",

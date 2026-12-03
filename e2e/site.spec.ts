@@ -327,13 +327,44 @@ test.describe("sample admin", () => {
         `/showcase/${slug}/admin/panel`,
         `/showcase/${slug}/admin/panel.txt`,
         `/showcase/${slug}/admin/panel/__next._full.txt`,
-        `/showcase/${slug}/admin/panel/__next.showcase.$d$slug.admin.panel.__PAGE__.txt`
+        `/showcase/${slug}/admin/panel/__next.showcase.$d$slug.admin.panel.__PAGE__.txt`,
+        // The static file server also answers these with the panel, so the guard must catch them too.
+        `/showcase/${slug}/admin/Panel`,
+        `/Showcase/${slug}/admin/panel`,
+        `/showcase//${slug}/admin/panel`,
+        `/showcase/${slug}/admin//panel`,
+        `/showcase/${slug}/admin/%70anel`
       ]) {
         const response = await request.get(path, { maxRedirects: 0 });
         expect(response.status(), path).toBe(302);
         expect(response.headers().location).toBe(`/showcase/${slug}/admin`);
       }
     }
+  });
+
+  test("sign-in and sign-out refuse requests from other sites", async ({ request }) => {
+    for (const path of ["/api/sample-admin/sign-in", "/api/sample-admin/sign-out"]) {
+      const response = await request.post(path, {
+        form: { slug: "crm", username: "someone", password: "not-the-password-at-all" },
+        headers: { Origin: "https://elsewhere.example" },
+        maxRedirects: 0
+      });
+      expect(response.status(), path).toBe(403);
+      expect(response.headers()["set-cookie"]).toBeUndefined();
+    }
+  });
+
+  test("the third-party notices list the packages and the font, linked from every footer", async ({ page, request }) => {
+    const notices = await request.get("/third-party-notices.txt");
+    expect(notices.status()).toBe(200);
+    const text = await notices.text();
+    for (const name of ["Geist font", "SIL Open Font License", "next@", "react@", "lucide-react@", "belong to their"])
+      expect(text).toContain(name);
+    await page.goto("/");
+    await expect(page.locator("footer").getByRole("link", { name: "Third-party notices" })).toHaveAttribute(
+      "href",
+      "/third-party-notices.txt"
+    );
   });
 
   test("wrong details are refused with a plain message", async ({ page }) => {

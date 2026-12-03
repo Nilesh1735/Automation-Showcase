@@ -147,6 +147,7 @@ export function HubFooter({ onHome = false }: { onHome?: boolean }) {
           <h2>Legal</h2>
           <a href={studioTermsUrl}>Terms</a>
           <a href={studioPrivacyUrl}>Privacy</a>
+          <a href="/third-party-notices.txt">Third-party notices</a>
         </div>
       </div>
       <p className="anc-wrap anc-copyright">

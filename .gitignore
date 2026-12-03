@@ -35,3 +35,6 @@ screenshots/
 # Cloudflare (local function variables and wrangler state)
 .dev.vars
 .wrangler/
+
+# licence notices written at build time (scripts/write-third-party-notices.mjs)
+/public/third-party-notices.txt

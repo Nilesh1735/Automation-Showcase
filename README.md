@@ -81,7 +81,7 @@ Each sample build has an admin at `/showcase/<slug>/admin/panel` (assistant: inb
 Pages Functions guard them (`functions/`):
 
 - `functions/api/sample-admin/sign-in.ts` checks `SAMPLE_ADMIN_ID` and `SAMPLE_ADMIN_PASSWORD` with Web Crypto and sets `sample_admin_session`: an HMAC-signed, httpOnly, secure, `SameSite=Lax` cookie for 8 hours, scoped to `/showcase`. Five wrong tries from one address pause sign-in for 15 minutes (shared through Upstash when set). Changing the password signs everyone out.
-- `functions/showcase/_middleware.ts` sends anyone without a session from the panel, and its page data and prefetch files, to the sign-in page, and serves the panel with `Cache-Control: private, no-store`.
+- `functions/_middleware.ts` runs on every request and, after normalising the path (letter case, doubled slashes, %-escapes), sends anyone without a session from the panel, and its page data and prefetch files, to the sign-in page, and serves the panel with `Cache-Control: private, no-store`.
 - `functions/api/sample-admin/sign-out.ts` clears the cookie.
 
 The sign-in page says "Sign in with the details we gave you" and links to WhatsApp. The details are shared with prospects on a call and never appear in code, pages, docs, tests or logs.

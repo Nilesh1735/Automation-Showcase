@@ -1,11 +1,13 @@
-import { type Context, isSampleSlug, signIn } from "../../_shared/sample-admin";
+import { type Context, isSameOrigin, isSampleSlug, readSmallForm, signIn } from "../../_shared/sample-admin";
 
 // POST /api/sample-admin/sign-in with username, password and slug (form data).
 // Answers with JSON: { ok: true, next } and the session cookie, or { ok: false, message }.
 export async function onRequest({ request, env }: Context): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
 
-  const form = await request.formData().catch(() => null);
+  if (!isSameOrigin(request)) return Response.json({ ok: false, message: "Sign in from this site's own page." }, { status: 403 });
+
+  const form = await readSmallForm(request);
   const slug = String(form?.get("slug") ?? "");
   if (!form || !isSampleSlug(slug)) return Response.json({ ok: false, message: "This sample admin doesn't exist." }, { status: 400 });
 
