@@ -5,7 +5,7 @@
  * The ID and password live only in the Pages project's encrypted variables (SAMPLE_ADMIN_ID, SAMPLE_ADMIN_PASSWORD)
  * and are shared with a prospect on a call. They are checked here, never sent to the browser, and never logged.
  * A valid sign-in sets an httpOnly, secure, sameSite cookie; the admin panel is served only with a valid cookie
- * (functions/showcase/_middleware.ts). The sample admins show sample data only.
+ * (functions/_middleware.ts). The sample admins show sample data only.
  */
 
 export type Env = Record<string, string | undefined>;
@@ -19,6 +19,26 @@ const encoder = new TextEncoder();
 
 /** Shortest password the sign-in accepts. With a shorter one set, sign-in stays off rather than run weak. */
 export const minPasswordLength = 16;
+/** Longest ID or password the sign-in will compare, and the largest form body it will read. */
+export const maxFieldLength = 256;
+export const maxBodyBytes = 4096;
+
+/**
+ * True when a state-changing request comes from this site's own pages. Browsers send Origin on every POST (and
+ * Sec-Fetch-Site on modern ones); a request from another site is refused, so no other page can sign a visitor in or out.
+ */
+export function isSameOrigin(request: Request) {
+  const origin = request.headers.get("Origin");
+  if (origin) return origin === new URL(request.url).origin;
+  const site = request.headers.get("Sec-Fetch-Site");
+  return !site || site === "same-origin" || site === "none";
+}
+
+/** The form body, or null when it is missing, too large or not a form. */
+export async function readSmallForm(request: Request) {
+  if (Number(request.headers.get("Content-Length") ?? 0) > maxBodyBytes) return null;
+  return request.formData().catch(() => null);
+}
 
 function credentials(env: Env) {
   const id = env.SAMPLE_ADMIN_ID?.trim() ?? "";
@@ -126,6 +146,11 @@ export async function signIn(request: Request, env: Env, id: string, password: s
   const key = `sample-admin:failures:${toBase64Url((await sha256(`sample-admin-visitor\u0000${visitor}`)).buffer as ArrayBuffer)}`;
   if ((await failureCount(env, key)) >= maxFailures) {
     return { ok: false, message: "Too many wrong tries. Try again in 15 minutes, or ask us on WhatsApp." };
+  }
+
+  if (id.length > maxFieldLength || password.length > maxFieldLength) {
+    await recordFailure(env, key);
+    return { ok: false, message: "That ID or password isn't right. Check the details we gave you." };
   }
 
   // Compare both fields every time so a wrong ID and a wrong password take the same time.

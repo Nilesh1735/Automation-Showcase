@@ -13,7 +13,7 @@ import { type SampleSlug, sampleBuilds } from "@/lib/sample-builds";
  * Only entries with `public: true` appear on the hub, in the sitemap, llms.txt, structured data and links. A
  * non-public sample build still works at its unlisted address (noindex, nofollow, and disallowed in robots.txt),
  * so it can be sent privately. robots.txt is public, so give a non-public entry a slug that doesn't name anyone.
- * To make one public, change its `public` to true and update `siteUpdated` in lib/site.ts. Nothing else needs editing.
+ * To make one public, change its `public` to true and give its page a date in lib/page-dates.ts.
  *
  * To add a build: add one object to `showcaseEntries` below with its section, label, a one-line description taken
  * from the tool itself, its live address, and a screenshot in assets/work/ (1600x1000 webp, top of the home page).
@@ -53,6 +53,12 @@ export type ShowcaseEntry = {
   kind: "site" | "sample-build";
   /** True when a visitor can't try it without an account: the card adds "Sign-in needed. Ask us on WhatsApp for access." */
   needsSignIn?: boolean;
+  /** What a visitor can do on it right now, for the builds table. Only what the card and the tool itself show. */
+  tryLive: string;
+  /** What it's built with, as the Studio states it (Studio PRODUCT.md) or as this site runs it. */
+  builtWith: string;
+  /** Built by Nilesh Raj (Studio PRODUCT.md): structured data names him as a creator too. */
+  builtByFounder?: boolean;
   public: boolean;
 };
 
@@ -119,6 +125,9 @@ export const showcaseEntries: ShowcaseEntry[] = [
     kind: "site",
     // It opens on a log-in panel with no guest mode (checked 3 December 2026).
     needsSignIn: true,
+    tryLive: "Sign-in needed. Ask us on WhatsApp for access.",
+    builtWith: "Streamlit",
+    builtByFounder: true,
     public: true
   },
   {
@@ -134,6 +143,9 @@ export const showcaseEntries: ShowcaseEntry[] = [
     liveUrl: "https://omnicrew-ai.vercel.app/",
     addressBar: "OmniCrew AI",
     kind: "site",
+    tryLive: "Ask for data in plain English and watch its agent pipeline run.",
+    builtWith: "CrewAI, FastAPI and React",
+    builtByFounder: true,
     public: true
   },
   ...sampleBuilds.map(
@@ -147,6 +159,8 @@ export const showcaseEntries: ShowcaseEntry[] = [
       liveUrl: `/showcase/${sample.slug}`,
       addressBar: sample.name,
       kind: "sample-build",
+      tryLive: sample.tryLive,
+      builtWith: "Next.js and React, running in your browser",
       public: true
     })
   )

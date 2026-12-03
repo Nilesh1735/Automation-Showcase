@@ -8,7 +8,7 @@ import { getHubPageEntry, hubPageEntries } from "@/lib/showcase";
 type PanelPageProps = { params: Promise<{ slug: string }> };
 
 // The sample admin itself. Built ahead of time, but Cloudflare serves it, its page data and its prefetch files
-// only to a visitor with a valid sample admin session (functions/showcase/_middleware.ts); everyone else is sent
+// only to a visitor with a valid sample admin session (functions/_middleware.ts); everyone else is sent
 // to the sign-in page. Its data lives in the visitor's own browser.
 export const dynamicParams = false;
 

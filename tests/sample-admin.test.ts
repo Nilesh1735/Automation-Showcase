@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearedCookie, cookieName, hasSession, isSampleSlug, signIn } from "@/functions/_shared/sample-admin";
-import { onRequest as middleware } from "@/functions/showcase/_middleware";
+import { onRequest as middleware } from "@/functions/_middleware";
+import {
+  clearedCookie,
+  cookieName,
+  hasSession,
+  isSameOrigin,
+  isSampleSlug,
+  maxFieldLength,
+  signIn
+} from "@/functions/_shared/sample-admin";
 
 // Test-only values, made up here and used nowhere else.
 const testId = "test-admin";
@@ -86,7 +94,18 @@ describe("panel guard", () => {
       "/showcase/assistant/admin/panel/",
       "/showcase/assistant/admin/panel.txt",
       "/showcase/assistant/admin/panel/__next.showcase.assistant.admin.panel.__PAGE__.txt",
-      "/showcase/assistant/admin/__next.showcase.assistant.admin.panel.txt"
+      "/showcase/assistant/admin/__next.showcase.assistant.admin.panel.txt",
+      // Paths the static file server also answers with the panel: letter case, doubled slashes, %-escapes, dot segments.
+      "/showcase/assistant/admin/Panel",
+      "/Showcase/assistant/admin/panel",
+      "/showcase//assistant/admin/panel",
+      "//showcase/assistant/admin/panel",
+      "/showcase/assistant/admin//panel",
+      "/showcase/assistant/admin/%70anel",
+      "/showcase/%61ssistant/admin/panel",
+      "/showcase/assistant/admin%2Fpanel",
+      "/showcase/assistant/admin%252Fpanel",
+      "/showcase/assistant/./admin/panel"
     ]) {
       const response = await middleware({ request: request(path), env, next: served });
       expect(response.status, path).toBe(302);
@@ -108,5 +127,23 @@ describe("panel guard", () => {
   it("leaves the public sample pages alone", async () => {
     const response = await middleware({ request: request("/showcase/workflow"), env, next: served });
     expect(response.status).toBe(200);
+  });
+});
+
+describe("request checks", () => {
+  const post = (headers: Record<string, string>) =>
+    new Request("https://automation.example/api/sample-admin/sign-in", { method: "POST", headers });
+
+  it("accepts this site's own pages and refuses other sites", () => {
+    expect(isSameOrigin(post({ Origin: "https://automation.example" }))).toBe(true);
+    expect(isSameOrigin(post({ "Sec-Fetch-Site": "same-origin" }))).toBe(true);
+    expect(isSameOrigin(post({ Origin: "https://elsewhere.example" }))).toBe(false);
+    expect(isSameOrigin(post({ "Sec-Fetch-Site": "cross-site" }))).toBe(false);
+  });
+
+  it("refuses an over-long ID or password without comparing it", async () => {
+    const long = "x".repeat(maxFieldLength + 1);
+    expect(await signIn(request(), env, long, testPassword)).toMatchObject({ ok: false });
+    expect(await signIn(request(), env, testId, long)).toMatchObject({ ok: false });
   });
 });

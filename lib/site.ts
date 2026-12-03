@@ -10,9 +10,6 @@ export const productionOrigin = "https://automation.agentninestudio.com";
 const fallbackOrigin = process.env.NODE_ENV === "production" ? productionOrigin : "http://localhost:3003";
 export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || fallbackOrigin).replace(/\/+$/, "");
 
-/** When the showcase content last changed: the sitemap's lastmod. Update it whenever entries change. */
-export const siteUpdated = "2026-12-03";
-
 export const siteName = hubName;
 
 const shareImage = { url: "/opengraph-image", width: 1200, height: 630, alt: "AgentNine Studio Automation Showcase" };

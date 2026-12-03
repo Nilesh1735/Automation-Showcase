@@ -1,6 +1,10 @@
+import { comparisonsFor } from "@/lib/comparison-pages";
 import { entryHref, publicSections, sectionsPhrase } from "@/lib/showcase";
 import { absoluteUrl, siteName, siteUrl } from "@/lib/site";
 import {
+  automationServiceUrl,
+  studioAboutUrl,
+  studioLocationLine,
   studioName,
   studioPrivacyUrl,
   studioProcessUrl,
@@ -9,6 +13,7 @@ import {
   websitesShowcaseUrl,
   whatsAppNumber
 } from "@/lib/studio";
+import { studioTeam } from "@/lib/studio-team";
 
 // A plain-text summary for AI answer engines (llmstxt.org). Built from public entries only, so entries marked
 // public: false never appear.
@@ -20,13 +25,20 @@ export function GET() {
     "",
     `> ${sectionsPhrase()} built by ${studioName}, from the team behind AgentNine. Each one can be opened and tried live.`,
     "",
+    studioLocationLine,
+    "",
     `- Showcase: ${siteUrl}/`,
     `- ${studioName}: ${studioUrl}`,
+    `- The Studio's AI, CRM and workflow automation service: ${automationServiceUrl}`,
     `- Websites Showcase: ${websitesShowcaseUrl}`,
     `- How the Studio works with clients: ${studioProcessUrl}`,
     `- Contact on WhatsApp: https://wa.me/${whatsAppNumber}`,
     `- Terms: ${studioTermsUrl}`,
     `- Privacy: ${studioPrivacyUrl}`,
+    "",
+    "## Team",
+    "",
+    ...studioTeam.map((member) => `- ${member.name}, ${member.role}: ${studioAboutUrl}#${member.name.toLowerCase().replaceAll(" ", "-")}`),
     ""
   ];
   for (const section of publicSections()) {
@@ -35,6 +47,9 @@ export function GET() {
     for (const entry of section.entries) {
       const access = entry.needsSignIn ? " Sign-in needed; ask the Studio on WhatsApp for access." : "";
       lines.push(`- [${entry.name}](${absoluteUrl(entryHref(entry))}): ${entry.description} (${entry.label})${access}`);
+    }
+    for (const page of comparisonsFor(section.id)) {
+      lines.push(`- [${page.title}](${absoluteUrl(page.path)}): ${page.metaDescription} Written by ${studioTeam[0].name}.`);
     }
     lines.push("");
   }

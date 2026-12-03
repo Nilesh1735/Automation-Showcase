@@ -44,6 +44,7 @@ export function AssistantSample() {
             <div>
               <h2>Home repair and AC service</h2>
               <p>Team hours: {data.settings.teamHours}</p>
+              <p>Automatic replies from approved answers, not a person.</p>
             </div>
             <span className={`anc-pill${withTeam ? " is-red" : ""}`}>{withTeam ? "With the team" : "Assistant answering"}</span>
           </div>

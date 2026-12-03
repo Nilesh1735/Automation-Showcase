@@ -1,6 +1,7 @@
 import { ArrowUpRight, MessageCircle } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BuildsTable } from "@/components/BuildsTable";
 import { ClosingBand, HubFooter, HubHeader } from "@/components/HubChrome";
 import { SectionCards } from "@/components/ShowcaseCards";
 import { publicSections, sectionsPhrase } from "@/lib/showcase";
@@ -26,18 +27,11 @@ export function generateMetadata(): Metadata {
 
 export default function HomePage() {
   const sections = publicSections();
+  const entries = sections.flatMap((section) => section.entries);
 
   return (
     <div className="anc">
-      <JsonLd
-        graph={[
-          ...siteGraph,
-          entryList(
-            `Automation built by ${studioName}`,
-            sections.flatMap((section) => section.entries)
-          )
-        ]}
-      />
+      <JsonLd graph={[...siteGraph, entryList(`Automation built by ${studioName}`, entries)]} />
       <HubHeader onHome />
 
       <main id="main">
@@ -85,6 +79,20 @@ export default function HomePage() {
 
         <section
           className={`anc-section${sections.length % 2 === 1 ? " anc-section-tint" : ""}`}
+          id="at-a-glance"
+          aria-labelledby="at-a-glance-title"
+        >
+          <div className="anc-wrap">
+            <div className="anc-heading">
+              <h2 id="at-a-glance-title">Every build at a glance</h2>
+              <p>What each one does, what you can try live and what it&apos;s built with.</p>
+            </div>
+            <BuildsTable entries={entries} caption={`Automation built by ${studioName}`} />
+          </div>
+        </section>
+
+        <section
+          className={`anc-section${(sections.length + 1) % 2 === 1 ? " anc-section-tint" : ""}`}
           id="services"
           aria-labelledby="services-title"
         >

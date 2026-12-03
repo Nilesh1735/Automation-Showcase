@@ -29,7 +29,7 @@
 - Builds that need an account say "Sign-in needed. Ask us on WhatsApp for access." instead of "Try it live".
 - Sample admin details live only in `SAMPLE_ADMIN_ID` and `SAMPLE_ADMIN_PASSWORD`. Never write them into code, pages, docs, tests or logs.
 - The site is a static export for Cloudflare Pages. Sample builds run in the browser at `/showcase/<slug>` (logic in `lib/samples/`), and only the Pages Functions in `functions/` read the sample admin variables. Keep the sample data neutral (Customer 1, Lead 004) with no prices.
-- When entries change, update `siteUpdated` in `lib/site.ts` and `knownPublicPaths` in `e2e/site.spec.ts`.
+- When entries or pages change, update that page's date in `lib/page-dates.ts` (only when its content changed) and `knownPublicPaths` in `e2e/site.spec.ts`.
 
 ## Checks before handing over
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { comparisonPages } from "@/lib/comparison-pages";
 import { sampleBuilds } from "@/lib/sample-builds";
 import { defaultAssistantData } from "@/lib/samples/assistant";
 import { defaultCrmData } from "@/lib/samples/crm";
@@ -12,6 +13,7 @@ const visibleText = JSON.stringify({
   showcaseSections,
   studioServices,
   sampleBuilds,
+  comparisonPages,
   assistant: defaultAssistantData(now),
   crm: defaultCrmData(now),
   workflow: defaultWorkflowData(now)
@@ -38,6 +40,10 @@ describe("copy rules for the data files", () => {
 
   it("claims no WhatsApp Business API connection", () => {
     expect(visibleText).not.toMatch(/whatsapp business api|connected to whatsapp/i);
+  });
+
+  it("names no CRM vendors, mobile apps or promised results", () => {
+    expect(visibleText).not.toMatch(/hubspot|salesforce|zoho|pipedrive|freshsales|android|\biOS\b|guarantee|more leads|more sales/i);
   });
 
   it("uses neutral names in the sample data", () => {
