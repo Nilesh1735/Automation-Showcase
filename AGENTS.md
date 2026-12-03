@@ -8,7 +8,7 @@
 
 ## Design rules
 
-- Match the Websites Showcase: Geist only (600 for headings, tight tracking); #17181A ink, #62666D secondary, #E2E4E7 hairlines, #D51520 red; white ground; pill buttons; 20-40px card radii; browser-frame screenshots; the service bar, header, red closing band and dark footer.
+- Match the Websites Showcase: Schibsted Grotesk only (owner, 3 December 2026; 600 for headings, tight tracking); #17181A ink, #62666D secondary, #E2E4E7 hairlines, #D51520 red; white ground; pill buttons; 20-40px card radii; browser-frame screenshots; the service bar, header, red closing band and dark footer.
 - Reuse the existing components and styles in `app/globals.css`. Add no new fonts, colours, effects, gradients, glass, italic or serif accents, or eyebrow labels above headings. If something new needs a style, copy the nearest existing one.
 - Use the Studio mark (`public/agentnine-studio-mark.svg`, and the tile version on dark grounds), never the agentnine.pro tile.
 - Respect reduced motion. Keep tap targets at least 44px, visible keyboard focus, WCAG AA contrast and no sideways scrolling at 320px.

@@ -122,4 +122,4 @@ Follows the AgentNine Studio design system through the Websites Showcase's style
 - `assets/work/omnicrew-home-v2.webp`, `assets/work/lumanguide-home-v2.webp`: the team's own captures of its live tools, from the Studio site (`Nilesh1735/testans`, `public/work`).
 - `assets/work/sample-*-v1.webp`: captures of this site's own sample builds (`scripts/capture-sample-shots.mjs`).
 - `public/agentnine-studio-mark.svg`, `public/agentnine-studio-mark-tile.svg`, `app/icon.png`, `app/apple-icon.png`: the Studio mark and icons, from the Websites Showcase.
-- `assets/og/geist-latin-600-normal.woff`: Geist, SIL Open Font License (`assets/og/GEIST-LICENSE.txt`), used in the share image. Pages load Geist through `next/font`.
+- `app/fonts/schibsted-grotesk-latin-wght-normal.woff2` (pages, through `next/font/local`) and `assets/og/schibsted-grotesk-latin-600-normal.woff` (share images): Schibsted Grotesk, SIL Open Font License 1.1, with `SCHIBSTED-GROTESK-LICENSE.txt` beside each copy. Copied from the Studio site (`Nilesh1735/testans`). Its licence is also in `/third-party-notices.txt`.

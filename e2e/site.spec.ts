@@ -358,7 +358,7 @@ test.describe("sample admin", () => {
     const notices = await request.get("/third-party-notices.txt");
     expect(notices.status()).toBe(200);
     const text = await notices.text();
-    for (const name of ["Geist font", "SIL Open Font License", "next@", "react@", "lucide-react@", "belong to their"])
+    for (const name of ["Schibsted Grotesk font", "SIL Open Font License", "next@", "react@", "lucide-react@", "belong to their"])
       expect(text).toContain(name);
     await page.goto("/");
     await expect(page.locator("footer").getByRole("link", { name: "Third-party notices" })).toHaveAttribute(
