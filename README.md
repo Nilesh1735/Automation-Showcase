@@ -107,7 +107,7 @@ The sign-in page says "Sign in with the details we gave you" and links to WhatsA
 
 ## Deploy
 
-Cloudflare Pages: build command `npm run build`, output directory `out`. See [GO-LIVE-CLOUDFLARE.md](GO-LIVE-CLOUDFLARE.md). `wrangler.toml` pins the project name, output directory and compatibility date; wrangler 4.170.0 is pinned in `package.json`.
+Cloudflare Pages: build command `npm run build`, output directory `out`. See [GO-LIVE-CLOUDFLARE.md](GO-LIVE-CLOUDFLARE.md). `wrangler.toml` pins the project name, output directory, compatibility date and `NEXT_PUBLIC_SITE_URL` (Cloudflare ignores plain-text variables set in the dashboard while that file exists); wrangler 4.170.0 is pinned in `package.json`.
 
 ## Checks before handing over
 

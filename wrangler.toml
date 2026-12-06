@@ -3,3 +3,8 @@ name = "agentnine-automation-showcase"
 pages_build_output_dir = "out"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
+
+# With this file in the repo, Cloudflare reads plain-text variables from here, for the build too, and ignores the
+# ones set in the dashboard. Secrets (the sample admin details, Upstash) still go in the dashboard.
+[vars]
+NEXT_PUBLIC_SITE_URL = "https://automation.agentninestudio.com"
