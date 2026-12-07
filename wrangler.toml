@@ -8,3 +8,7 @@ compatibility_flags = ["nodejs_compat"]
 # ones set in the dashboard. Secrets (the sample admin details, Upstash) still go in the dashboard.
 [vars]
 NEXT_PUBLIC_SITE_URL = "https://automation.agentninestudio.com"
+# The Studio site's Google Analytics and Meta Pixel IDs. With them the cookie message appears, and nothing loads
+# before Accept.
+NEXT_PUBLIC_GA_MEASUREMENT_ID = "G-YXMJEKZQT9"
+NEXT_PUBLIC_META_PIXEL_ID = "1559581562669092"

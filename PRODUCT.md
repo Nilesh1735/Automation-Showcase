@@ -60,17 +60,19 @@ The owner approved this SEO pass on 3 December 2026, matching the Studio site's 
 
 ## Privacy
 
-No analytics, tracking, cookie banner or third-party requests. Everything the site stores:
+Google Analytics and the Meta Pixel, with the Studio site's IDs, load only after the visitor chooses Accept on the cookie message (owner, 7 December 2026). Before that, nothing goes to a third party. Everything the site stores:
 
 | What                               | Where                       | When                                                              | Details                                                                                        |
 | ---------------------------------- | --------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `automation-showcase:assistant:v1` | The visitor's localStorage  | After they open the Service chat assistant                        | The sample chat, approved answers and settings. Never sent anywhere. Reset clears it.          |
 | `automation-showcase:crm:v1`       | The visitor's localStorage  | After they open the Lead pipeline (or a workflow run adds a lead) | The sample leads, team, settings and activity. Never sent anywhere. Reset clears it.           |
 | `automation-showcase:workflow:v1`  | The visitor's localStorage  | After they open the Enquiry workflow                              | The sample rules and run history. Never sent anywhere. Reset clears it.                        |
+| `a9-consent`                       | The visitor's localStorage  | After they choose Accept or No thanks on the cookie message       | `granted` or `denied`. "Cookie choices" in the footer asks again.                              |
+| Google Analytics and Meta cookies  | The visitor's browser       | Only after Accept                                                 | Set by Google and Meta. Covered by the Studio's privacy notice.                                 |
 | `sample_admin_session` cookie      | The visitor's browser       | Only after signing in to a sample admin                           | Signed session, httpOnly, secure, SameSite=Lax, path `/showcase`, 8 hours. Strictly necessary. |
 | Count of wrong sign-in tries       | Server (memory, or Upstash) | Only after a wrong sign-in                                        | Keyed to a hash of the visitor's IP address, kept for 15 minutes.                              |
 
-The listing pages store nothing. If analytics or a pixel is ever added, add a consent banner with it and load nothing before Accept, and update the Studio's privacy notice.
+The listing pages store nothing until the visitor answers the cookie message. The IDs are under `[vars]` in `wrangler.toml`; a build without them (local, CI) shows no message and loads no trackers.
 
 ## Typeface
 

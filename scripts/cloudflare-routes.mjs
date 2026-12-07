@@ -2,32 +2,48 @@
 // the build by scripts/write-cloudflare-files.mjs.
 
 /**
- * Content Security Policy: everything comes from this site. No third-party scripts, styles, fonts, images or
- * connections (Schibsted Grotesk is self-hosted by next/font/local). The pages are static files, so a per-request nonce isn't
- * possible; Next.js puts its page data in inline scripts, which is why script-src allows 'unsafe-inline'.
+ * Content Security Policy. Everything comes from this site (Schibsted Grotesk is self-hosted by next/font/local),
+ * except Google Analytics and the Meta Pixel when the build has their IDs: their hosts are added only then, and the
+ * scripts load only after the visitor accepts the cookie message. The pages are static files, so a per-request nonce
+ * isn't possible; Next.js puts its page data in inline scripts, which is why script-src allows 'unsafe-inline'.
  * The sample builds render what a visitor types as text only (React escapes it), never as HTML.
  */
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "script-src-attr 'none'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "manifest-src 'self'",
-  "media-src 'none'",
-  "worker-src 'none'",
-  "frame-src 'none'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'"
-].join("; ");
+export function contentSecurityPolicy(env = process.env) {
+  const googleAnalytics = /^G-[A-Z0-9]{4,20}$/.test(env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim() ?? "");
+  const metaPixel = /^\d{8,20}$/.test(env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "");
+  const withSources = (directive, sources) => [directive, ...sources.filter(Boolean)].join(" ");
+
+  return [
+    "default-src 'self'",
+    withSources("script-src 'self' 'unsafe-inline'", [
+      googleAnalytics && "https://*.googletagmanager.com",
+      metaPixel && "https://connect.facebook.net"
+    ]),
+    "script-src-attr 'none'",
+    "style-src 'self' 'unsafe-inline'",
+    withSources("img-src 'self' data:", [
+      googleAnalytics && "https://*.google-analytics.com https://*.googletagmanager.com",
+      metaPixel && "https://www.facebook.com"
+    ]),
+    "font-src 'self'",
+    withSources("connect-src 'self'", [
+      googleAnalytics && "https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
+      metaPixel && "https://www.facebook.com https://connect.facebook.net"
+    ]),
+    "manifest-src 'self'",
+    "media-src 'none'",
+    "worker-src 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'"
+  ].join("; ");
+}
 
 /** Security headers on every page. The hub is never shown inside another site's frame. */
-export const securityHeaders = [
-  ["Content-Security-Policy", contentSecurityPolicy],
+export const securityHeaders = (env = process.env) => [
+  ["Content-Security-Policy", contentSecurityPolicy(env)],
   ["Strict-Transport-Security", "max-age=63072000; includeSubDomains"],
   ["X-Content-Type-Options", "nosniff"],
   ["Referrer-Policy", "strict-origin-when-cross-origin"],

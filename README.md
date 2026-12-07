@@ -101,13 +101,13 @@ The sign-in page says "Sign in with the details we gave you" and links to WhatsA
 - Every public page has its own title (ending "| AgentNine Studio"), description, canonical link, Open Graph and Twitter tags.
 - Structured data (`lib/structured-data.tsx`): on every public page, the Studio's Organization (founder, employees, Varanasi address, `areaServed: "Worldwide"`), the WebSite and two Person entries, using the main site's `@id`s; then an ItemList of the entries on the home and section pages, a BreadcrumbList on inner pages, and WebPage and FAQPage on comparison pages. The team comes from `lib/studio-team.ts`, copied from the Studio site. No ratings, reviews, prices or offers.
 - Each page's sitemap date is in `lib/page-dates.ts`; `tests/page-dates.test.ts` fails when a page has no date or a date has no page.
-- Security headers on every response (`scripts/cloudflare-routes.mjs`, written to `out/_headers`): a Content-Security-Policy that allows only this site (`frame-ancestors 'none'`, `object-src 'none'`, `connect-src 'self'`), Strict-Transport-Security, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin` and a Permissions-Policy that turns off camera, microphone, geolocation and payment.
+- Security headers on every response (`scripts/cloudflare-routes.mjs`, written to `out/_headers`): a Content-Security-Policy that allows only this site, plus Google Analytics and Meta hosts when their IDs are set (`frame-ancestors 'none'`, `object-src 'none'`, `connect-src 'self'`), Strict-Transport-Security, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin` and a Permissions-Policy that turns off camera, microphone, geolocation and payment.
   - The CSP allows `'unsafe-inline'` for scripts because the pages are static: Next.js writes its page data into inline scripts. Nothing renders visitor input as HTML.
-- No analytics, tracking, cookie banner or third-party requests. What the site stores is listed in [PRODUCT.md](PRODUCT.md#privacy).
+- Google Analytics and the Meta Pixel load only after Accept on the cookie message (`components/Analytics.tsx`). What the site stores is listed in [PRODUCT.md](PRODUCT.md#privacy).
 
 ## Deploy
 
-Cloudflare Pages: build command `npm run build`, output directory `out`. See [GO-LIVE-CLOUDFLARE.md](GO-LIVE-CLOUDFLARE.md). `wrangler.toml` pins the project name, output directory, compatibility date and `NEXT_PUBLIC_SITE_URL` (Cloudflare ignores plain-text variables set in the dashboard while that file exists); wrangler 4.170.0 is pinned in `package.json`.
+Cloudflare Pages: build command `npm run build`, output directory `out`. See [GO-LIVE-CLOUDFLARE.md](GO-LIVE-CLOUDFLARE.md). `wrangler.toml` pins the project name, output directory, compatibility date, `NEXT_PUBLIC_SITE_URL` and the two tracking IDs (Cloudflare ignores plain-text variables set in the dashboard while that file exists); wrangler 4.170.0 is pinned in `package.json`.
 
 ## Checks before handing over
 
