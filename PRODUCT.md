@@ -68,7 +68,7 @@ Google Analytics and the Meta Pixel, with the Studio site's IDs, load only after
 | `automation-showcase:crm:v1`       | The visitor's localStorage  | After they open the Lead pipeline (or a workflow run adds a lead) | The sample leads, team, settings and activity. Never sent anywhere. Reset clears it.           |
 | `automation-showcase:workflow:v1`  | The visitor's localStorage  | After they open the Enquiry workflow                              | The sample rules and run history. Never sent anywhere. Reset clears it.                        |
 | `a9-consent`                       | The visitor's localStorage  | After they choose Accept or No thanks on the cookie message       | `granted` or `denied`. "Cookie choices" in the footer asks again.                              |
-| Google Analytics and Meta cookies  | The visitor's browser       | Only after Accept                                                 | Set by Google and Meta. Covered by the Studio's privacy notice.                                 |
+| Google Analytics and Meta cookies  | The visitor's browser       | Only after Accept                                                 | Set by Google and Meta. Covered by the Studio's privacy notice.                                |
 | `sample_admin_session` cookie      | The visitor's browser       | Only after signing in to a sample admin                           | Signed session, httpOnly, secure, SameSite=Lax, path `/showcase`, 8 hours. Strictly necessary. |
 | Count of wrong sign-in tries       | Server (memory, or Upstash) | Only after a wrong sign-in                                        | Keyed to a hash of the visitor's IP address, kept for 15 minutes.                              |
 
