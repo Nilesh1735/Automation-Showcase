@@ -36,7 +36,7 @@ Part of AgentNine Studio (agentninestudio.com), "from the team behind AgentNine"
 The owner approved this SEO pass on 3 December 2026, matching the Studio site's commit `00228d5` (Nilesh1735/testans):
 
 - **People**: Nilesh Raj (Founder & Tech Lead) and Mohd Ali Sibtain (Marketing Lead) are `Person` entries in the structured data on every public page, with the main site's `@id`s (`https://agentninestudio.com/about#nilesh-raj`, `#mohd-ali-sibtain`) and their approved profiles as `sameAs`. Names, roles and bios are copied from the Studio's `src/lib/studio-team.ts` into `lib/studio-team.ts`; never retype them. LumanGuide and OmniCrew AI name Nilesh as a creator, since he built them.
-- **Location**: "AgentNine Studio is based in Varanasi, India, and works with clients across India and abroad." It appears only in the structured data (the Organization's `address` and `areaServed: "Worldwide"`) and `llms.txt`, never in a hero or footer.
+- **Location**: the city (Varanasi) appears only in the structured data (the Organization's `address` and `areaServed: "Worldwide"`), never in a hero, footer or `llms.txt`. On 6 December 2026 the owner said not to say "based in Varanasi" in the copy, so `llms.txt` says only "AgentNine Studio works with clients across India and abroad.", as the Studio site does.
 - **Dates**: each public page has its own last-changed date in `lib/page-dates.ts`, taken from `git log` of its source. Change a date only when that page's content changes. A unit test fails when a sitemap page has no date or a date has no page.
 - **Tables**: the home and section pages list their builds in a table: label, what it does, what you can try live and what it's built with. Built-with facts: Streamlit (LumanGuide) and CrewAI, FastAPI and React (OmniCrew AI) from the Studio's PRODUCT.md; the sample builds are Next.js and React running in the visitor's browser.
 - **Comparison page**: `/crm/existing-or-custom-crm`, "Your existing CRM or a custom CRM?", written by Nilesh Raj, linked from `/crm`. It uses only the Studio's approved CRM lines (set up and customise existing CRMs or build a custom one; what can connect depends on each platform's access, confirmed before work starts; messaging, API usage and subscriptions are paid separately). It names no CRM vendors, prices or limits.
@@ -60,17 +60,19 @@ The owner approved this SEO pass on 3 December 2026, matching the Studio site's 
 
 ## Privacy
 
-No analytics, tracking, cookie banner or third-party requests. Everything the site stores:
+Google Analytics and the Meta Pixel, with the Studio site's IDs, load only after the visitor chooses Accept on the cookie message (owner, 7 December 2026). Before that, nothing goes to a third party. Everything the site stores:
 
 | What                               | Where                       | When                                                              | Details                                                                                        |
 | ---------------------------------- | --------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `automation-showcase:assistant:v1` | The visitor's localStorage  | After they open the Service chat assistant                        | The sample chat, approved answers and settings. Never sent anywhere. Reset clears it.          |
 | `automation-showcase:crm:v1`       | The visitor's localStorage  | After they open the Lead pipeline (or a workflow run adds a lead) | The sample leads, team, settings and activity. Never sent anywhere. Reset clears it.           |
 | `automation-showcase:workflow:v1`  | The visitor's localStorage  | After they open the Enquiry workflow                              | The sample rules and run history. Never sent anywhere. Reset clears it.                        |
+| `a9-consent`                       | The visitor's localStorage  | After they choose Accept or No thanks on the cookie message       | `granted` or `denied`. "Cookie choices" in the footer asks again.                              |
+| Google Analytics and Meta cookies  | The visitor's browser       | Only after Accept                                                 | Set by Google and Meta. Covered by the Studio's privacy notice.                                |
 | `sample_admin_session` cookie      | The visitor's browser       | Only after signing in to a sample admin                           | Signed session, httpOnly, secure, SameSite=Lax, path `/showcase`, 8 hours. Strictly necessary. |
 | Count of wrong sign-in tries       | Server (memory, or Upstash) | Only after a wrong sign-in                                        | Keyed to a hash of the visitor's IP address, kept for 15 minutes.                              |
 
-The listing pages store nothing. If analytics or a pixel is ever added, add a consent banner with it and load nothing before Accept, and update the Studio's privacy notice.
+The listing pages store nothing until the visitor answers the cookie message. The IDs are under `[vars]` in `wrangler.toml`; a build without them (local, CI) shows no message and loads no trackers.
 
 ## Typeface
 

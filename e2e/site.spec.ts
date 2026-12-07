@@ -490,7 +490,8 @@ test.describe("search and AI readiness", () => {
         .map((url) => url.pathname)
     );
     for (const path of knownPublicPaths) expect(urls.has(path), path).toBe(true);
-    expect(text).toContain("based in Varanasi, India, and works with clients across India and abroad");
+    expect(text).toContain("AgentNine Studio works with clients across India and abroad.");
+    expect(text).not.toContain("Varanasi");
     expect(text).toContain("https://agentninestudio.com/services/ai-crm-automation");
     expect(text).toContain("Nilesh Raj, Founder & Tech Lead");
     expect(text).toContain("Mohd Ali Sibtain, Marketing Lead");

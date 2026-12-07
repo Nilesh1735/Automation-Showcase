@@ -55,7 +55,7 @@ walk(outDir);
 
 const indent = (pairs) => pairs.map(([key, value]) => `  ${key}: ${value}`).join("\n");
 const headers = [
-  `/*\n${indent(securityHeaders)}`,
+  `/*\n${indent(securityHeaders())}`,
   `/_next/static/*\n  Cache-Control: public, max-age=31536000, immutable`,
   `/sitemap.xml\n  Cache-Control: public, max-age=3600, stale-while-revalidate=86400`,
   `/llms.txt\n  Cache-Control: public, max-age=3600, stale-while-revalidate=86400\n  Content-Type: text/plain; charset=utf-8`,

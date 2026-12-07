@@ -1,5 +1,6 @@
 import { MessageCircle } from "lucide-react";
 import Link from "next/link";
+import { CookieChoicesButton } from "@/components/Analytics";
 import { HubMenu } from "@/components/HubMenu";
 import { publicSections } from "@/lib/showcase";
 import {
@@ -148,6 +149,7 @@ export function HubFooter({ onHome = false }: { onHome?: boolean }) {
           <a href={studioTermsUrl}>Terms</a>
           <a href={studioPrivacyUrl}>Privacy</a>
           <a href="/third-party-notices.txt">Third-party notices</a>
+          <CookieChoicesButton />
         </div>
       </div>
       <p className="anc-wrap anc-copyright">
