@@ -13,11 +13,11 @@ export const studioFeesUrl = `${studioUrl}/offers`;
 /** The Studio's page for the service this showcase belongs to. */
 export const automationServiceUrl = `${studioUrl}/services/ai-crm-automation`;
 
-/** Owner, 3 December 2026: for structured data and llms.txt only, never the hero or footer. */
+/** Owner, 3 December 2026: the city is for structured data only, never the hero or footer. On 6 December 2026 the owner dropped "based in Varanasi" from llms.txt. */
 export const studioCity = "Varanasi";
 export const studioRegion = "Uttar Pradesh";
 export const studioCountryCode = "IN";
-export const studioLocationLine = "AgentNine Studio is based in Varanasi, India, and works with clients across India and abroad.";
+export const studioLocationLine = "AgentNine Studio works with clients across India and abroad.";
 
 export const hubName = "AgentNine Studio Automation Showcase";
 export const hubShortName = "Automation Showcase";
