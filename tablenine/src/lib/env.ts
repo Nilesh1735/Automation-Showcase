@@ -54,6 +54,14 @@ export function isDemo() {
   return process.env.TABLENINE_DEMO === "1";
 }
 
+/**
+ * The public read-only staff view (/staff-view) for the showcase. Its own switch, so a restaurant's copy never shows
+ * its kitchen board to the public just because it was set up from the showcase's settings.
+ */
+export function staffViewPublic() {
+  return isDemo() && process.env.TABLENINE_STAFF_VIEW === "1";
+}
+
 export function razorpayKeys() {
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;

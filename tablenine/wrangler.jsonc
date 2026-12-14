@@ -9,15 +9,10 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "tablenine-demo" }],
   "routes": [{ "pattern": "tablenine.automation.agentninestudio.com", "custom_domain": true }],
-  // Per-visitor limits (src/lib/ratelimit.ts), on top of the per-number, per-table and site-wide limits in the database.
-  "ratelimits": [
-    { "name": "CODE_LIMITER", "namespace_id": "1901", "simple": { "limit": 3, "period": 60 } },
-    { "name": "ORDER_LIMITER", "namespace_id": "1902", "simple": { "limit": 4, "period": 60 } },
-    { "name": "SIGN_IN_LIMITER", "namespace_id": "1903", "simple": { "limit": 5, "period": 60 } }
-  ],
   "vars": {
     "SITE_URL": "https://tablenine.automation.agentninestudio.com",
     "TABLENINE_DEMO": "1",
-    "OTP_MODE": "demo"
+    "OTP_MODE": "demo",
+    "TABLENINE_STAFF_VIEW": "1"
   }
 }

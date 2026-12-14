@@ -12,8 +12,15 @@ function frameAncestors() {
     .join(" ");
 }
 
+/**
+ * A frame rule on every response, including files and 404s the proxy skips. Pages also get the full policy from the
+ * proxy; browsers apply both, so the stricter one wins.
+ */
 function frameHeaders() {
-  return frameAncestors() ? [] : [{ key: "X-Frame-Options", value: "DENY" }];
+  const ancestors = frameAncestors();
+  return ancestors
+    ? [{ key: "Content-Security-Policy", value: `frame-ancestors 'self' ${ancestors}` }]
+    : [{ key: "X-Frame-Options", value: "DENY" }];
 }
 
 const nextConfig: NextConfig = {
