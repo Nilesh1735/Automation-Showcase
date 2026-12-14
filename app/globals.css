@@ -77,9 +77,8 @@ button.anc-button:disabled { border-color: var(--a9-line-strong); background: va
 .anc-hero h1 { max-width: 14ch; font-weight: 600; font-size: clamp(44px, 7.4vw, 92px); line-height: 0.98; letter-spacing: -0.05em; }
 .anc .anc-lead { margin-top: 24px; max-width: 620px; color: var(--a9-muted); font-size: clamp(17px, 1.6vw, 19px); line-height: 1.6; }
 .anc-hero-actions { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 12px; }
-.anc-window-bar { position: relative; z-index: 1; min-height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--a9-line); background: var(--a9-soft); }
-.anc-window-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--a9-line-strong); }
-.anc-window-bar b { margin-left: 8px; overflow: hidden; color: var(--a9-muted); font-size: 12px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.anc-window-bar { position: relative; z-index: 1; min-height: 34px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--a9-line); background: var(--a9-soft); }
+.anc-window-bar b { overflow: hidden; color: var(--a9-muted); font-size: 12px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .anc-live-media img { width: 100%; height: auto; }
 /* Sections */
 .anc-section { padding: clamp(56px, 8vw, 96px) 0; scroll-margin-top: 60px; }
