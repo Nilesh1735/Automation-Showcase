@@ -29,9 +29,6 @@ function EntryCard({ entry, preload, single, heading }: { entry: ShowcaseEntry; 
     <article className="anc-live-card">
       <CardLink href={href} className="anc-live-media" label={`Open ${entry.name}${external ? " (opens in a new tab)" : ""}`}>
         <span className="anc-window-bar" aria-hidden="true">
-          <i />
-          <i />
-          <i />
           <b>{entry.addressBar ?? entry.name}</b>
         </span>
         {entry.screenshot && (
