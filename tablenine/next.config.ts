@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 /**
@@ -34,6 +35,8 @@ const nextConfig: NextConfig = {
     ];
   },
   turbopack: {
+    // TableNine also lives inside the Automation Showcase repo; this keeps its own folder as the root there.
+    root: path.join(__dirname),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
