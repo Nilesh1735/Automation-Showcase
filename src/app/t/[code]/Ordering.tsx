@@ -330,6 +330,7 @@ export function Ordering({ tableCode, tableLabel, settings, categories, items, p
           lines={lines}
           subtotal={subtotal}
           phoneCheck={phoneCheck}
+          offerSignup={!demo}
           onChange={change}
           onClose={closeCheckout}
           onPlaced={(path) => {
@@ -389,6 +390,7 @@ function Checkout({
   lines,
   subtotal,
   phoneCheck,
+  offerSignup,
   onChange,
   onClose,
   onPlaced
@@ -399,6 +401,8 @@ function Checkout({
   lines: { item: MenuItem; quantity: number }[];
   subtotal: number;
   phoneCheck: boolean;
+  /** Off on the showcase, where the code is shown on screen and a number can't be signed up for offers. */
+  offerSignup: boolean;
   onChange: (itemId: string, quantity: number) => void;
   onClose: () => void;
   onPlaced: (path: string) => void;
@@ -466,46 +470,66 @@ function Checkout({
     if (allowed && !pending) action();
   };
 
-  const sendCode = () =>
+  // A server action that throws (a lost connection, a server fault) shows a message instead of taking down the page.
+  const attempt = (run: () => Promise<void>, onFail: () => void) =>
     startTransition(async () => {
-      const result = await requestCodeAction(tableCode, phone);
-      if (!result.ok) return setCheck({ step: "number", error: result.error });
-      setCode("");
-      setCheck({ step: "code", phone: result.value.phone, demoCode: result.value.demoCode, error: "" });
+      try {
+        await run();
+      } catch {
+        onFail();
+      }
     });
+  const offline = "Something went wrong on our side. Please try again.";
+
+  const sendCode = () =>
+    attempt(
+      async () => {
+        const result = await requestCodeAction(tableCode, phone);
+        if (!result.ok) return setCheck({ step: "number", error: result.error });
+        setCode("");
+        setCheck({ step: "code", phone: result.value.phone, demoCode: result.value.demoCode, error: "" });
+      },
+      () => setCheck({ step: "number", error: offline })
+    );
 
   const verify = () =>
-    startTransition(async () => {
-      if (check.step !== "code") return;
-      const result = await verifyCodeAction(check.phone, code);
-      if (!result.ok) return setCheck({ ...check, error: result.error });
-      setCheck({
-        step: "checked",
-        phone: result.value.phone,
-        proof: result.value.proof,
-        returning: result.value.returning
-      });
-    });
+    attempt(
+      async () => {
+        if (check.step !== "code") return;
+        const result = await verifyCodeAction(check.phone, code);
+        if (!result.ok) return setCheck({ ...check, error: result.error });
+        setCheck({
+          step: "checked",
+          phone: result.value.phone,
+          proof: result.value.proof,
+          returning: result.value.returning
+        });
+      },
+      () => setCheck((current) => (current.step === "code" ? { ...current, error: offline } : current))
+    );
 
   const statusPath = (orderId: string, token: string) => `/o/${orderId}?k=${token}&t=${tableCode}`;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    startTransition(async () => {
-      const result = await placeOrderAction({
-        tableCode,
-        cart: lines.map((line) => ({ itemId: line.item.id, quantity: line.quantity })),
-        note,
-        payment,
-        guest: check.step === "checked" ? { name, phone: check.phone, proof: check.proof, optIn } : null
-      });
-      if (!result.ok) return setError(result.error);
-      const { orderId, token, checkout } = result.value;
-      const path = statusPath(orderId, token);
-      if (!checkout) return onPlaced(path);
-      await openCheckout({ orderId, token, path, checkout });
-    });
+    attempt(
+      async () => {
+        const result = await placeOrderAction({
+          tableCode,
+          cart: lines.map((line) => ({ itemId: line.item.id, quantity: line.quantity })),
+          note,
+          payment,
+          guest: check.step === "checked" ? { name, phone: check.phone, proof: check.proof, optIn } : null
+        });
+        if (!result.ok) return setError(result.error);
+        const { orderId, token, checkout } = result.value;
+        const path = statusPath(orderId, token);
+        if (!checkout) return onPlaced(path);
+        await openCheckout({ orderId, token, path, checkout });
+      },
+      () => setError("We couldn't place the order. Please try again, or ask the staff.")
+    );
   };
 
   const openCheckout = async ({ orderId, token, path, checkout }: PendingPayment) => {
@@ -552,11 +576,14 @@ function Checkout({
   };
 
   const payAtCounter = () =>
-    startTransition(async () => {
-      if (!paymentStuck) return;
-      await switchToCounterAction(paymentStuck.orderId, paymentStuck.token);
-      onPlaced(paymentStuck.path);
-    });
+    attempt(
+      async () => {
+        if (!paymentStuck) return;
+        await switchToCounterAction(paymentStuck.orderId, paymentStuck.token);
+        onPlaced(paymentStuck.path);
+      },
+      () => setError("We couldn't switch to paying at the counter. Please ask the staff.")
+    );
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
@@ -753,15 +780,17 @@ function Checkout({
                         ? dinerMessage(check.returning ? "offerUsedBefore" : "offerAdded")
                         : dinerMessage("numberChecked")}
                     </p>
-                    <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-5 shrink-0 accent-[var(--color-ink)]"
-                        checked={optIn}
-                        onChange={(event) => setOptIn(event.target.checked)}
-                      />
-                      <span>{dinerMessage("optIn", { restaurant: settings.restaurant_name })}</span>
-                    </label>
+                    {offerSignup && (
+                      <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-5 shrink-0 accent-[var(--color-ink)]"
+                          checked={optIn}
+                          onChange={(event) => setOptIn(event.target.checked)}
+                        />
+                        <span>{dinerMessage("optIn", { restaurant: settings.restaurant_name })}</span>
+                      </label>
+                    )}
                   </>
                 )}
               </fieldset>

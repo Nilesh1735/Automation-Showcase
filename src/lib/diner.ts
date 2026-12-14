@@ -2,8 +2,9 @@ import "server-only";
 import { type CartLine, cleanText, normaliseIndianMobile, orderTotals, priceCart } from "@/lib/core";
 import { hmacSha256Hex, randomCode, safeEqual } from "@/lib/crypto";
 import { checkOrderToken, getMenu, getSettings, getTableByCode } from "@/lib/data";
-import { isDemo, otpMode, otpSecret, whatsappConfig } from "@/lib/env";
+import { hasOtpSecret, isDemo, otpMode, otpSecret, whatsappConfig } from "@/lib/env";
 import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
+import { visitorMayContinue } from "@/lib/ratelimit";
 import { serviceClient } from "@/lib/supabase/server";
 import { sendWhatsAppCode } from "@/lib/whatsapp";
 
@@ -44,9 +45,13 @@ function sendsByWhatsApp() {
   return otpMode() === "whatsapp" && whatsappConfig() !== null;
 }
 
-/** Real codes by WhatsApp, or the on-screen code of the sales demo. Without either, the number check stays off. */
+/**
+ * Real codes by WhatsApp, or the on-screen code of the sales demo. Without either, or without OTP_SECRET, the number
+ * check stays off. OTP_MODE=whatsapp with WhatsApp not set up never falls back to the on-screen code.
+ */
 export function phoneCheckAvailable() {
-  return sendsByWhatsApp() || isDemo();
+  if (!hasOtpSecret()) return false;
+  return sendsByWhatsApp() || (otpMode() === "demo" && isDemo());
 }
 
 async function hashCode(phone: string, code: string) {
@@ -66,6 +71,7 @@ export async function requestCode(
   if (!phoneCheckAvailable()) return { ok: false, error: "The number check isn't set up yet." };
   const phone = normaliseIndianMobile(phoneInput);
   if (!phone) return { ok: false, error: "Enter a 10-digit Indian mobile number." };
+  if (!(await visitorMayContinue("code"))) return { ok: false, error: "Too many codes just now. Wait a minute." };
 
   const db = serviceClient();
   const byWhatsApp = sendsByWhatsApp();
@@ -173,6 +179,8 @@ export type PlacedOrder = {
 };
 
 export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedOrder>> {
+  if (!(await visitorMayContinue("order")))
+    return { ok: false, error: "Lots of orders from this phone just now. Wait a minute, or ask the staff." };
   const [table, settings, menu] = await Promise.all([getTableByCode(input.tableCode), getSettings(), getMenu()]);
   if (!table) return { ok: false, error: "This table's QR code isn't active. Please ask the staff." };
   if (!settings.accepting_orders)
@@ -215,7 +223,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
       .select("id, name, visits, marketing_opt_in")
       .eq("phone", phone)
       .maybeSingle();
-    const optIn = Boolean(existing?.marketing_opt_in) || input.guest.optIn;
+    // On the showcase the code is shown on screen, so the number isn't proven and can't be signed up for offers.
+    const optIn = Boolean(existing?.marketing_opt_in) || (input.guest.optIn && !isDemo());
     const values = {
       phone,
       name: guestName || existing?.name || "",
@@ -276,6 +285,16 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
     .select("id, number")
     .single();
   if (error || !order) return failed();
+
+  // Counted again after the insert, so orders sent together all see each other and can't slip past the limit.
+  const { count: ordersNow, error: recountError } = await db
+    .from("orders")
+    .select("id", { count: "exact", head: true })
+    .eq("table_id", table.id)
+    .gte("created_at", minutesAgo(orderWindowMinutes));
+  if (recountError || (ordersNow ?? 0) > maxOrdersPerTable) {
+    return failed(order.id, "Lots of orders from this table just now. Please ask the staff.");
+  }
 
   const { error: itemsError } = await db
     .from("order_items")

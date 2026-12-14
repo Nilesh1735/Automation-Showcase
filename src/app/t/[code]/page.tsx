@@ -2,26 +2,29 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { type CSSProperties, Suspense } from "react";
 import { textOn } from "@/lib/core";
-import { getMenu, getSettings, getTableByCode } from "@/lib/data";
+import { type DiningTable, getMenu, getSettings, getTableByCode } from "@/lib/data";
 import { phoneCheckAvailable } from "@/lib/diner";
 import { isDemo, razorpayKeys } from "@/lib/env";
 import { Ordering } from "./Ordering";
 
 export const metadata: Metadata = { title: "Order from your table" };
 
-/** The diner's page, opened from the QR code on a table. */
-export default function TablePage({ params }: PageProps<"/t/[code]">) {
+/**
+ * The diner's page, opened from the QR code on a table. The table is checked before the page starts streaming, so
+ * an old or unknown code gets a real 404 status.
+ */
+export default async function TablePage({ params }: PageProps<"/t/[code]">) {
+  const { code } = await params;
+  const table = await getTableByCode(code);
+  if (!table) notFound();
   return (
     <Suspense fallback={<MenuSkeleton />}>
-      <TableMenu params={params} />
+      <TableMenu code={code} table={table} />
     </Suspense>
   );
 }
 
-async function TableMenu({ params }: { params: PageProps<"/t/[code]">["params"] }) {
-  const { code } = await params;
-  const table = await getTableByCode(code);
-  if (!table) notFound();
+async function TableMenu({ code, table }: { code: string; table: DiningTable }) {
   const [settings, menu] = await Promise.all([getSettings(), getMenu()]);
   const style = { "--accent": settings.brand_color, "--on-accent": textOn(settings.brand_color) } as CSSProperties;
   return (

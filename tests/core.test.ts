@@ -196,6 +196,14 @@ describe("cleanText", () => {
     expect(cleanText(null, 5)).toBe("");
     expect(cleanText(undefined, 5)).toBe("");
   });
+
+  it("drops control and text-direction characters but keeps emoji and Hindi", () => {
+    expect(cleanText("no \u202eonion\u202c please\u0007", 40)).toBe("no onion please");
+    expect(cleanText("\u200f\u2066Ravi\u2069\ufeff", 20)).toBe("Ravi");
+    expect(cleanText("\u{1F468}\u200d\u{1F469} \u0930\u0935\u093f", 20)).toBe(
+      "\u{1F468}\u200d\u{1F469} \u0930\u0935\u093f"
+    );
+  });
 });
 
 describe("isHexColor", () => {

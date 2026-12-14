@@ -45,6 +45,11 @@ export function otpSecret() {
   return required("OTP_SECRET");
 }
 
+/** Whether OTP_SECRET is set. Without it codes can't be signed, so the number check stays off. */
+export function hasOtpSecret() {
+  return Boolean(process.env.OTP_SECRET);
+}
+
 export function isDemo() {
   return process.env.TABLENINE_DEMO === "1";
 }

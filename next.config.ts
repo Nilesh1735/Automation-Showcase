@@ -3,25 +3,29 @@ import type { NextConfig } from "next";
 
 /**
  * FRAME_ANCESTORS lists sites allowed to show TableNine in a frame (the Automation Showcase), read at build time.
- * Without it, no site may.
+ * Without it, no site may. The Content-Security-Policy itself is set per request in proxy.ts (src/lib/csp.ts).
  */
-function frameHeaders() {
-  const ancestors = (process.env.FRAME_ANCESTORS ?? "")
+function frameAncestors() {
+  return (process.env.FRAME_ANCESTORS ?? "")
     .split(/\s+/)
-    .filter((site) => /^https:\/\/[a-z0-9.-]+$/.test(site));
-  return ancestors.length > 0
-    ? [{ key: "Content-Security-Policy", value: `frame-ancestors 'self' ${ancestors.join(" ")}` }]
-    : [{ key: "X-Frame-Options", value: "DENY" }];
+    .filter((site) => /^https:\/\/[a-z0-9.-]+$/.test(site))
+    .join(" ");
+}
+
+function frameHeaders() {
+  return frameAncestors() ? [] : [{ key: "X-Frame-Options", value: "DENY" }];
 }
 
 const nextConfig: NextConfig = {
   // Cache Components stays off: on Cloudflare Workers its prerender timing hangs every request (Next 16.5).
-  // No Content-Security-Policy yet: Razorpay Checkout needs scripts and frames from its own domains (see README).
+  poweredByHeader: false,
+  env: { TABLENINE_FRAME_ANCESTORS: frameAncestors() },
   headers() {
     return [
       {
         source: "/:path*",
         headers: [
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           ...frameHeaders(),
@@ -30,6 +34,11 @@ const nextConfig: NextConfig = {
             value: "camera=(), microphone=(), geolocation=()"
           }
         ]
+      },
+      {
+        // The staff portal is never shown in a frame, even on the sites allowed to frame the diner pages.
+        source: "/admin/:path*",
+        headers: [{ key: "X-Frame-Options", value: "DENY" }]
       }
     ];
   },

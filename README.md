@@ -50,7 +50,7 @@ The demo runs as the Cloudflare Worker `tablenine-demo` at `https://tablenine.au
 
 - `wrangler.jsonc`: the Worker name, the custom domain, and the plain settings `SITE_URL`, `TABLENINE_DEMO` and `OTP_MODE`.
 - `.env.production`: public values baked into the build: the Supabase URL, the publishable key, and `FRAME_ANCESTORS` (sites allowed to show TableNine in a frame).
-- Secrets, set on the Worker in the Cloudflare dashboard: `SUPABASE_SECRET_KEY` and `OTP_SECRET` (make a new one for production). Later: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and the `WHATSAPP_` settings.
+- Secrets, set on the Worker in the Cloudflare dashboard: `SUPABASE_SECRET_KEY` and `OTP_SECRET` (make a new one for production). Without `OTP_SECRET` the WhatsApp number check and the first-visit offer stay hidden. In Supabase, turn off "Allow new users to sign up" (Authentication, Sign In / Providers): staff accounts are made from the Team page. In Cloudflare, turn on "Always Use HTTPS" for the zone; TableNine also sends an HSTS header. Later: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and the `WHATSAPP_` settings.
 - Cloudflare build settings: build command `npm run cf:build`, deploy command `npm run cf:deploy`, root directory set to this folder.
 
 Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every page hang. OpenNext also warns that `proxy.ts` support is experimental, so check the live site after each deploy: an order, staff sign-in, the kitchen board, and the QR print page. Cloudflare's local runtime doesn't start on Windows PCs that block unsigned programs, so test on the live address.
@@ -66,5 +66,7 @@ Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every
 
 ## Security follow-ups
 
-- Content-Security-Policy: not set yet. `next.config.ts` sends `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy` on every route. A CSP must allow Razorpay Checkout's script and frames (`checkout.razorpay.com`, `api.razorpay.com`); add it with nonces and test a payment before shipping it.
+- Content-Security-Policy: set per request in `src/proxy.ts` (built by `src/lib/csp.ts`) with a fresh nonce for scripts. It allows Razorpay Checkout's script and frames and Supabase's live updates; test a real payment once Razorpay keys are added. `next.config.ts` adds HSTS, `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
+- Per-visitor limits for codes, orders and staff sign-in use Cloudflare rate-limit bindings in `wrangler.jsonc` (`src/lib/ratelimit.ts`); off Cloudflare they are skipped and the database limits still apply.
+- `/staff-view` (showcase only, `TABLENINE_DEMO=1`): a read-only staff portal with the live kitchen board, menu and table QR codes. Guests show by initial only; notes and phone numbers are never shown.
 - Abuse limits are counted in the database, not exact under heavy parallel load: 3 codes per number and 20 per table every 10 minutes, 200 codes an hour in total, and 8 orders per table every 10 minutes.
