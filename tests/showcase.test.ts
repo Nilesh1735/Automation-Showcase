@@ -111,8 +111,8 @@ describe("section visibility", () => {
 });
 
 describe("the real data file", () => {
-  it("lists the two own tools and the three sample builds", () => {
-    expect(publicEntries().map((entry) => entry.slug)).toEqual(["lumanguide", "omnicrew-ai", "assistant", "crm", "workflow"]);
+  it("lists the three own tools and the three sample builds", () => {
+    expect(publicEntries().map((entry) => entry.slug)).toEqual(["lumanguide", "omnicrew-ai", "tablenine", "assistant", "crm", "workflow"]);
   });
 
   it("shows the three sections in the brief's order, each with its own page", () => {

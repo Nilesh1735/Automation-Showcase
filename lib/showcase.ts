@@ -5,6 +5,7 @@ import omnicrewShot from "@/assets/work/omnicrew-home-v2.webp";
 import assistantShot from "@/assets/work/sample-assistant-v1.webp";
 import crmShot from "@/assets/work/sample-crm-v1.webp";
 import workflowShot from "@/assets/work/sample-workflow-v1.webp";
+import tablenineShot from "@/assets/work/tablenine-menu-v1.webp";
 import { type SampleSlug, sampleBuilds } from "@/lib/sample-builds";
 
 /**
@@ -146,6 +147,23 @@ export const showcaseEntries: ShowcaseEntry[] = [
     tryLive: "Ask for data in plain English and watch its agent pipeline run.",
     builtWith: "CrewAI, FastAPI and React",
     builtByFounder: true,
+    public: true
+  },
+  {
+    slug: "tablenine",
+    name: "TableNine",
+    section: "workflow-automation",
+    label: "Our own site",
+    description: "QR table ordering: diners order from their phone and each order goes straight to the kitchen board.",
+    screenshot: {
+      src: tablenineShot,
+      alt: "TableNine menu for Table 1 with a first visit offer, dish pictures and two items in the order"
+    },
+    liveUrl: "https://tablenine.automation.agentninestudio.com/t/de3000000000000000000001",
+    addressBar: "TableNine",
+    kind: "site",
+    tryLive: "Order from Table 1 on your phone and follow the order as the kitchen moves it along.",
+    builtWith: "Next.js, Supabase and Cloudflare",
     public: true
   },
   ...sampleBuilds.map(

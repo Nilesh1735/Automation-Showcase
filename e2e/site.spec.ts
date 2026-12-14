@@ -155,6 +155,7 @@ test.describe("cards and links", () => {
     for (const [name, label] of [
       ["LumanGuide", "Our own site"],
       ["OmniCrew AI", "Our own site"],
+      ["TableNine", "Our own site"],
       ["Service chat assistant", "Sample build"],
       ["Lead pipeline", "Sample build"],
       ["Enquiry workflow", "Sample build"]
@@ -502,7 +503,7 @@ test.describe("search and AI readiness", () => {
     expect(response.headers()["content-type"]).toContain("text/plain");
     const text = await response.text();
     expect(text).toContain("# AgentNine Studio Automation Showcase");
-    for (const name of ["LumanGuide", "OmniCrew AI", "Service chat assistant", "Lead pipeline", "Enquiry workflow"])
+    for (const name of ["LumanGuide", "OmniCrew AI", "TableNine", "Service chat assistant", "Lead pipeline", "Enquiry workflow"])
       expect(text).toContain(name);
     expect(text).toContain("Sign-in needed");
     expect(text).toContain("paid separately");
@@ -548,7 +549,7 @@ test.describe("search and AI readiness", () => {
     const home = (await graphOf("/")).slice(4);
     expect(home.map((node) => node["@type"])).toEqual(["ItemList"]);
     const items: Node[] = home[0]?.itemListElement.map((element: Node) => element.item);
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(6);
     for (const item of items) {
       const creators = JSON.stringify(item.creator);
       expect(creators).toContain(organizationId);
@@ -595,10 +596,10 @@ test.describe("search and AI readiness", () => {
 
   test("the home and section pages list their builds in a table with a caption and header scopes", async ({ page }) => {
     for (const [path, rows] of [
-      ["/", 5],
+      ["/", 6],
       ["/ai-assistants", 2],
       ["/crm", 1],
-      ["/workflow-automation", 2]
+      ["/workflow-automation", 3]
     ] as const) {
       await page.goto(path);
       const table = page.locator("table.anc-table");
