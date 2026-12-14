@@ -1,0 +1,264 @@
+"use client";
+
+import { startTransition, useActionState, useState } from "react";
+import { type FormState, saveSettingsAction } from "@/app/admin/actions";
+import { isHexColor, textOn } from "@/lib/core";
+import type { Settings } from "@/lib/data";
+
+const initial: FormState = { error: "" };
+
+function Toggle({
+  name,
+  label,
+  hint,
+  defaultChecked,
+  disabled
+}: {
+  name: string;
+  label: string;
+  hint?: string;
+  defaultChecked: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <label className={`flex min-h-11 items-start gap-3 py-1 ${disabled ? "opacity-60" : "cursor-pointer"}`}>
+      <input
+        type="checkbox"
+        name={name}
+        defaultChecked={defaultChecked}
+        disabled={disabled}
+        className="mt-1 size-5 shrink-0 accent-[var(--color-ink)]"
+      />
+      <span>
+        <span className="block text-sm font-medium">{label}</span>
+        {hint && <span className="block text-sm text-muted">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+export function SettingsForm({ settings, payOnlineAvailable }: { settings: Settings; payOnlineAvailable: boolean }) {
+  const [state, action, pending] = useActionState(saveSettingsAction, initial);
+  const [color, setColor] = useState(settings.brand_color);
+  const valid = isHexColor(color);
+  const preview = valid ? color : "#D51520";
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        startTransition(() => action(data));
+      }}
+      className="space-y-6"
+    >
+      <section className="card p-4 sm:p-5" aria-labelledby="s-restaurant">
+        <h2 id="s-restaurant" className="text-lg font-semibold">
+          Restaurant
+        </h2>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="restaurant_name" className="label">
+              Restaurant name
+            </label>
+            <input
+              id="restaurant_name"
+              name="restaurant_name"
+              className="field"
+              required
+              maxLength={80}
+              defaultValue={settings.restaurant_name}
+            />
+          </div>
+          <div>
+            <label htmlFor="tagline" className="label">
+              Tagline
+            </label>
+            <input id="tagline" name="tagline" className="field" maxLength={140} defaultValue={settings.tagline} />
+          </div>
+          <div>
+            <label htmlFor="address" className="label">
+              Address
+            </label>
+            <textarea
+              id="address"
+              name="address"
+              rows={2}
+              className="field py-2.5"
+              maxLength={200}
+              defaultValue={settings.address}
+            />
+          </div>
+          <div>
+            <label htmlFor="brand_color_hex" className="label">
+              Brand colour
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="color"
+                aria-label="Pick the brand colour"
+                value={valid ? color.toLowerCase() : "#d51520"}
+                onChange={(event) => setColor(event.target.value.toUpperCase())}
+                className="size-11 shrink-0 cursor-pointer rounded-xl border border-line bg-white p-1"
+              />
+              <input
+                id="brand_color_hex"
+                name="brand_color"
+                className="field max-w-40 font-mono uppercase"
+                value={color}
+                maxLength={7}
+                onChange={(event) => setColor(event.target.value.trim())}
+                aria-invalid={!valid}
+                aria-describedby="color-hint"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </div>
+            <p id="color-hint" className={`mt-1 text-xs ${valid ? "text-muted" : "text-nonveg"}`}>
+              {valid
+                ? "Used on the diner's buttons and highlights."
+                : "Use six digits after the #, like #D51520. Until then the red default is saved."}
+            </p>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-hidden
+              className="btn mt-3 w-full sm:w-auto"
+              style={{ backgroundColor: preview, color: textOn(preview) }}
+            >
+              Preview: Place order
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="card p-4 sm:p-5" aria-labelledby="s-ordering">
+        <h2 id="s-ordering" className="text-lg font-semibold">
+          Ordering
+        </h2>
+        <div className="mt-3 space-y-3">
+          <Toggle
+            name="accepting_orders"
+            label="Accepting orders"
+            hint="Switch off to pause new orders from tables."
+            defaultChecked={settings.accepting_orders}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="tax_percent" className="label">
+                Tax percent
+              </label>
+              <input
+                id="tax_percent"
+                name="tax_percent"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={50}
+                step="0.01"
+                className="field"
+                defaultValue={settings.tax_percent}
+              />
+            </div>
+            <div>
+              <label htmlFor="tax_label" className="label">
+                Tax name on the bill
+              </label>
+              <input
+                id="tax_label"
+                name="tax_label"
+                className="field"
+                maxLength={20}
+                defaultValue={settings.tax_label}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card p-4 sm:p-5" aria-labelledby="s-payments">
+        <h2 id="s-payments" className="text-lg font-semibold">
+          Payments
+        </h2>
+        <div className="mt-3 space-y-2">
+          <Toggle
+            name="pay_at_counter"
+            label="Pay at the counter"
+            hint="Guests pay the cashier after their meal."
+            defaultChecked={settings.pay_at_counter}
+          />
+          <Toggle
+            name="pay_online"
+            label="Pay online"
+            hint={
+              payOnlineAvailable ? "Guests pay on their phone through Razorpay." : "Add Razorpay keys to turn this on."
+            }
+            defaultChecked={payOnlineAvailable && settings.pay_online}
+            disabled={!payOnlineAvailable}
+          />
+          <p className="text-xs text-muted">Keep at least one way to pay switched on.</p>
+        </div>
+      </section>
+
+      <section className="card p-4 sm:p-5" aria-labelledby="s-welcome">
+        <h2 id="s-welcome" className="text-lg font-semibold">
+          Welcome offer
+        </h2>
+        <div className="mt-3 space-y-3">
+          <Toggle
+            name="welcome_offer_enabled"
+            label="Show a welcome offer"
+            hint="New guests get it on their first order when they add their WhatsApp number."
+            defaultChecked={settings.welcome_offer_enabled}
+          />
+          <div>
+            <label htmlFor="welcome_offer" className="label">
+              Offer text
+            </label>
+            <input
+              id="welcome_offer"
+              name="welcome_offer"
+              className="field"
+              maxLength={120}
+              defaultValue={settings.welcome_offer}
+            />
+          </div>
+          <div>
+            <label htmlFor="welcome_discount_percent" className="label">
+              Discount on the first order (%)
+            </label>
+            <input
+              id="welcome_discount_percent"
+              name="welcome_discount_percent"
+              className="field max-w-32"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={50}
+              step={1}
+              defaultValue={settings.welcome_discount_percent}
+              aria-describedby="welcome_discount_hint"
+            />
+            <p id="welcome_discount_hint" className="mt-1 text-sm text-muted">
+              Taken off the items before tax. Use 0 for an offer the staff hand over, like a free starter.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {state.error && (
+        <p className="text-sm text-nonveg" role="alert">
+          {state.error}
+        </p>
+      )}
+      {state.done && (
+        <p className="text-sm text-veg" role="status">
+          {state.done}
+        </p>
+      )}
+      <button type="submit" className="btn btn-ink w-full sm:w-auto" disabled={pending}>
+        {pending ? "Saving..." : "Save settings"}
+      </button>
+    </form>
+  );
+}

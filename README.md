@@ -109,6 +109,14 @@ The sign-in page says "Sign in with the details we gave you" and links to WhatsA
 
 Cloudflare Pages: build command `npm run build`, output directory `out`. See [GO-LIVE-CLOUDFLARE.md](GO-LIVE-CLOUDFLARE.md). `wrangler.toml` pins the project name, output directory, compatibility date, `NEXT_PUBLIC_SITE_URL` and the two tracking IDs (Cloudflare ignores plain-text variables set in the dashboard while that file exists); wrangler 4.170.0 is pinned in `package.json`.
 
+### TableNine (`tablenine/`)
+
+TableNine, the QR table ordering app, is a separate Next.js app with its own packages, database (Supabase) and server. It is not part of the static export: the showcase's typecheck and lint skip the folder. It runs as its own Cloudflare Worker, `tablenine-demo`, at `tablenine.automation.agentninestudio.com`, built from this repo with the root directory set to `tablenine`. Setup, settings and secrets are in [tablenine/README.md](tablenine/README.md#live-demo-on-cloudflare).
+
+Until `claude/tablenine-live` is merged, the Worker builds from that branch. After the merge, set its production branch back to `main` (Worker settings, Builds).
+
+The folder is a squashed copy of the standalone TableNine repo. Update it with `git subtree pull --prefix=tablenine <tablenine repo> master --squash`.
+
 ## Checks before handing over
 
 `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` and `npm run test:e2e` all pass. CI (`.github/workflows/ci.yml`) runs them on every push, with throwaway sample admin values made for each run, plus `npm audit` and a gitleaks secret scan.

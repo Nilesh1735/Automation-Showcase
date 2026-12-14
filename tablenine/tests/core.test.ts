@@ -1,0 +1,252 @@
+import { describe, expect, it } from "vitest";
+import {
+  cleanText,
+  formatPaise,
+  isHexColor,
+  orderTotals,
+  parseImageUrl,
+  maskPhone,
+  maxLineQuantity,
+  nextStatus,
+  normaliseIndianMobile,
+  orderLabel,
+  parseRupees,
+  type PricedItem,
+  priceCart,
+  textOn
+} from "@/lib/core";
+
+const clean = (text: string) => text.replace(/\u00a0/g, " ");
+
+describe("formatPaise", () => {
+  it("drops decimals for whole rupees", () => {
+    expect(clean(formatPaise(25000))).toBe("₹250");
+  });
+  it("groups in the Indian style", () => {
+    expect(clean(formatPaise(12345600))).toBe("₹1,23,456");
+    expect(clean(formatPaise(25025))).toBe("₹250.25");
+  });
+  it("shows two decimals for 25050 paise", () => {
+    expect(clean(formatPaise(25050))).toBe("₹250.50");
+  });
+  it("formats zero", () => {
+    expect(clean(formatPaise(0))).toBe("₹0");
+  });
+});
+
+describe("parseRupees", () => {
+  it("parses whole and decimal prices", () => {
+    expect(parseRupees("250")).toBe(25000);
+    expect(parseRupees("250.5")).toBe(25050);
+    expect(parseRupees("250.50")).toBe(25050);
+    expect(parseRupees("0.05")).toBe(5);
+  });
+  it("ignores the rupee sign, commas and spaces", () => {
+    expect(parseRupees("₹ 1,250")).toBe(125000);
+  });
+  it("rejects things that are not prices", () => {
+    for (const bad of ["", "abc", "-5", "1.234", "1.", ".5", "1234567", "1e3"]) expect(parseRupees(bad)).toBeNull();
+  });
+});
+
+describe("normaliseIndianMobile", () => {
+  it("accepts the common ways of writing a mobile number", () => {
+    for (const input of [
+      "9876543210",
+      "+919876543210",
+      "919876543210",
+      "09876543210",
+      "+91 98765 43210",
+      "98765-43210"
+    ]) {
+      expect(normaliseIndianMobile(input)).toBe("+919876543210");
+    }
+  });
+  it("rejects landlines, short, long and non-numeric input", () => {
+    for (const input of ["02212345678", "5876543210", "987654321", "98765432101", "", "abcdefghij", "+449876543210"]) {
+      expect(normaliseIndianMobile(input)).toBeNull();
+    }
+  });
+});
+
+describe("maskPhone", () => {
+  it("hides the middle digits", () => {
+    expect(maskPhone("+919876543210")).toBe("+91 98•••••210");
+  });
+  it("returns odd input unchanged", () => {
+    expect(maskPhone("12345")).toBe("12345");
+  });
+});
+
+const menu: PricedItem[] = [
+  { id: "a", name: "Dal", veg: true, price_paise: 21900, available: true },
+  { id: "b", name: "Naan", veg: true, price_paise: 6500, available: true },
+  { id: "c", name: "Fish", veg: false, price_paise: 30000, available: false }
+];
+
+describe("priceCart", () => {
+  it("prices from the server menu and adds tax", () => {
+    const result = priceCart(
+      [
+        { itemId: "a", quantity: 2 },
+        { itemId: "b", quantity: 1 }
+      ],
+      menu,
+      5
+    );
+    expect(result.subtotal).toBe(50300);
+    expect(result.tax).toBe(2515);
+    expect(result.total).toBe(52815);
+    expect(result.lines).toHaveLength(2);
+    expect(result.unavailable).toEqual([]);
+  });
+  it("reports unknown and sold-out dishes and leaves them out", () => {
+    const result = priceCart(
+      [
+        { itemId: "c", quantity: 1 },
+        { itemId: "zzz", quantity: 1 },
+        { itemId: "b", quantity: 1 }
+      ],
+      menu,
+      0
+    );
+    expect(result.lines.map((line) => line.menu_item_id)).toEqual(["b"]);
+    expect(result.unavailable).toEqual(["Fish", "A dish"]);
+    expect(result.total).toBe(6500);
+  });
+  it("merges duplicate lines", () => {
+    const result = priceCart(
+      [
+        { itemId: "b", quantity: 1 },
+        { itemId: "b", quantity: 2 }
+      ],
+      menu,
+      0
+    );
+    expect(result.lines).toHaveLength(1);
+    expect(result.lines[0]?.quantity).toBe(3);
+  });
+  it("caps quantity per dish", () => {
+    const result = priceCart(
+      [
+        { itemId: "b", quantity: 40 },
+        { itemId: "b", quantity: 40 }
+      ],
+      menu,
+      0
+    );
+    expect(result.lines[0]?.quantity).toBe(maxLineQuantity);
+  });
+  it("skips zero, negative and non-numeric quantities and floors fractions", () => {
+    const result = priceCart(
+      [
+        { itemId: "a", quantity: 0 },
+        { itemId: "a", quantity: -2 },
+        { itemId: "a", quantity: Number.NaN },
+        { itemId: "b", quantity: 2.9 }
+      ],
+      menu,
+      0
+    );
+    expect(result.lines).toHaveLength(1);
+    expect(result.lines[0]?.quantity).toBe(2);
+  });
+  it("rounds tax to the nearest paisa and ignores negative tax", () => {
+    const item: PricedItem = {
+      id: "x",
+      name: "X",
+      veg: true,
+      price_paise: 1001,
+      available: true
+    };
+    expect(priceCart([{ itemId: "x", quantity: 1 }], [item], 5).tax).toBe(50);
+    expect(priceCart([{ itemId: "x", quantity: 1 }], [item], -5).tax).toBe(0);
+  });
+  it("handles an empty cart", () => {
+    expect(priceCart([], menu, 5)).toMatchObject({
+      lines: [],
+      subtotal: 0,
+      tax: 0,
+      total: 0
+    });
+  });
+});
+
+describe("nextStatus", () => {
+  it("follows the kitchen flow and stops at the end", () => {
+    expect(nextStatus("placed")).toBe("preparing");
+    expect(nextStatus("preparing")).toBe("ready");
+    expect(nextStatus("ready")).toBe("served");
+    expect(nextStatus("served")).toBeNull();
+    expect(nextStatus("cancelled")).toBeNull();
+  });
+});
+
+describe("orderLabel", () => {
+  it("pads to three digits", () => {
+    expect(orderLabel(7)).toBe("#007");
+    expect(orderLabel(1234)).toBe("#1234");
+  });
+});
+
+describe("cleanText", () => {
+  it("collapses whitespace, trims and shortens", () => {
+    expect(cleanText("  a \n\t b  ", 10)).toBe("a b");
+    expect(cleanText("abcdefgh", 3)).toBe("abc");
+    expect(cleanText(null, 5)).toBe("");
+    expect(cleanText(undefined, 5)).toBe("");
+  });
+});
+
+describe("isHexColor", () => {
+  it("accepts six-digit hex only", () => {
+    expect(isHexColor("#D51520")).toBe(true);
+    expect(isHexColor("#d51520")).toBe(true);
+    expect(isHexColor("#fff")).toBe(false);
+    expect(isHexColor("D51520")).toBe(false);
+    expect(isHexColor("#GGGGGG")).toBe(false);
+  });
+});
+
+describe("textOn", () => {
+  it("gives white on the brand red and dark on yellow", () => {
+    expect(textOn("#D51520")).toBe("#ffffff");
+    expect(textOn("#FFFF00")).toBe("#111111");
+  });
+  it("falls back to white for bad input", () => {
+    expect(textOn("nope")).toBe("#ffffff");
+  });
+});
+
+describe("parseImageUrl", () => {
+  it("accepts site files and https links, and treats empty as no picture", () => {
+    expect(parseImageUrl("/menu/dal-makhani.svg")).toEqual({ ok: true, value: "/menu/dal-makhani.svg" });
+    expect(parseImageUrl(" https://images.example.com/dal.jpg ")).toEqual({
+      ok: true,
+      value: "https://images.example.com/dal.jpg"
+    });
+    expect(parseImageUrl("")).toEqual({ ok: true, value: null });
+  });
+
+  it("refuses other links", () => {
+    for (const bad of ["javascript:alert(1)", "http://example.com/a.jpg", "//evil.example/a.png", "/menu/../x.svg"]) {
+      expect(parseImageUrl(bad)).toEqual({ ok: false });
+    }
+    expect(parseImageUrl(`https://example.com/${"a".repeat(500)}`)).toEqual({ ok: false });
+  });
+});
+
+describe("orderTotals", () => {
+  it("takes the discount off before tax", () => {
+    expect(orderTotals(53800, 5, 10)).toEqual({ discount: 5380, tax: 2421, total: 50841 });
+  });
+
+  it("charges full price without a discount", () => {
+    expect(orderTotals(53800, 5, 0)).toEqual({ discount: 0, tax: 2690, total: 56490 });
+  });
+
+  it("keeps the discount between 0 and the whole bill", () => {
+    expect(orderTotals(10000, 0, -5).discount).toBe(0);
+    expect(orderTotals(10000, 0, 150)).toEqual({ discount: 10000, tax: 0, total: 0 });
+  });
+});

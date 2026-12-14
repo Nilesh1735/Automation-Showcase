@@ -1,0 +1,58 @@
+import { Suspense } from "react";
+import { type Order, orderColumns } from "@/lib/data";
+import { canManage, requireStaff } from "@/lib/staff";
+import { staffClient } from "@/lib/supabase/server";
+import { OrdersBoard } from "./OrdersBoard";
+import { startOfTodayIST } from "./today";
+
+export const metadata = { title: "Orders" };
+
+export default function OrdersPage() {
+  return (
+    <div className="space-y-5">
+      <h1 className="text-2xl font-bold tracking-tight">Orders</h1>
+      <Suspense fallback={<BoardSkeleton />}>
+        <LiveBoard />
+      </Suspense>
+    </div>
+  );
+}
+
+async function LiveBoard() {
+  const staff = await requireStaff();
+  const supabase = await staffClient();
+  const [orders, settings] = await Promise.all([
+    supabase
+      .from("orders")
+      .select(orderColumns)
+      .gte("created_at", startOfTodayIST())
+      .order("created_at", { ascending: false }),
+    supabase.from("settings").select("accepting_orders").single()
+  ]);
+  if (orders.error) throw new Error("Couldn't load today's orders.");
+  return (
+    <OrdersBoard
+      initialOrders={orders.data as unknown as Order[]}
+      initialAccepting={settings.data?.accepting_orders ?? true}
+      canPause={canManage(staff.role)}
+      renderedAt={Date.now()}
+    />
+  );
+}
+
+function BoardSkeleton() {
+  return (
+    <div aria-hidden className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[0, 1, 2, 3].map((n) => (
+          <div key={n} className="h-20 animate-pulse rounded-2xl bg-white" />
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {[0, 1, 2].map((n) => (
+          <div key={n} className="h-48 animate-pulse rounded-2xl bg-white" />
+        ))}
+      </div>
+    </div>
+  );
+}
