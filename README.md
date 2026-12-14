@@ -53,7 +53,7 @@ The demo runs as the Cloudflare Worker `tablenine-demo` at `https://tablenine.au
 - Secrets, set on the Worker in the Cloudflare dashboard: `SUPABASE_SECRET_KEY` and `OTP_SECRET` (make a new one for production). Later: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and the `WHATSAPP_` settings.
 - Cloudflare build settings: build command `npm run cf:build`, deploy command `npm run cf:deploy`, root directory set to this folder.
 
-OpenNext warns that `proxy.ts` support and Cache Components are not fully supported on Cloudflare yet, so check the live site after each deploy: an order, staff sign-in, the kitchen board, and the QR print page. Cloudflare's local runtime doesn't start on Windows PCs that block unsigned programs, so test on the live address.
+Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every page hang. OpenNext also warns that `proxy.ts` support is experimental, so check the live site after each deploy: an order, staff sign-in, the kitchen board, and the QR print page. Cloudflare's local runtime doesn't start on Windows PCs that block unsigned programs, so test on the live address.
 
 ## Scripts
 

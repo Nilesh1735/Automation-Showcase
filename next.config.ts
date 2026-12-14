@@ -15,8 +15,7 @@ function frameHeaders() {
 }
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Cache Components stays off: on Cloudflare Workers its prerender timing hangs every request (Next 16.5).
   // No Content-Security-Policy yet: Razorpay Checkout needs scripts and frames from its own domains (see README).
   headers() {
     return [

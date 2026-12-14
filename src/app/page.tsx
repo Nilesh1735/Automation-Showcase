@@ -1,5 +1,6 @@
 import { ArrowRight, QrCode } from "lucide-react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Logo } from "@/components/Logo";
 import { isDemo } from "@/lib/env";
@@ -28,7 +29,9 @@ async function DemoLink() {
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  // Demo mode is a Cloudflare runtime setting, so read it per request, not at build time.
+  await connection();
   const demo = isDemo();
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-6 py-12">
