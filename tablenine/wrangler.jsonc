@@ -1,0 +1,17 @@
+// The live TableNine demo on Cloudflare Workers, built with OpenNext from this folder.
+// Secrets (SUPABASE_SECRET_KEY, OTP_SECRET, later Razorpay and WhatsApp) are set on the Worker, never here.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tablenine-demo",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "tablenine-demo" }],
+  "routes": [{ "pattern": "tablenine.automation.agentninestudio.com", "custom_domain": true }],
+  "vars": {
+    "SITE_URL": "https://tablenine.automation.agentninestudio.com",
+    "TABLENINE_DEMO": "1",
+    "OTP_MODE": "demo"
+  }
+}

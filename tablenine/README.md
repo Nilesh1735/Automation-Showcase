@@ -1,0 +1,70 @@
+# TableNine
+
+QR table ordering for restaurants. Each restaurant gets its own copy of this app with its own Supabase project.
+
+- Diners scan the QR code on a table and order at `/t/<table code>`.
+- Staff sign in at `/admin` to see orders, and managers edit the menu, tables and settings.
+
+## Setup
+
+1. Create a Supabase project.
+2. Copy `.env.example` to `.env.local` and fill in the values. `OTP_SECRET` should be a long random string.
+3. Apply the database migrations:
+
+   ```bash
+   npx supabase db push --remote="$SUPABASE_DB_URL"
+   ```
+
+4. Demo copies only: load the demo menu and tables with `psql "$SUPABASE_DB_URL" -f supabase/seed.sql`, or paste `supabase/seed.sql` into the Supabase SQL editor.
+5. In the Supabase dashboard, Authentication settings (the local equivalents are in `supabase/config.jsonc`):
+   - Set the minimum password length to 10 (`auth.minimum_password_length`).
+   - Keep the Email provider on: staff sign in with email and password, and switching the provider off stops sign-in as well as sign-up.
+   - Turn sign-ups off: Authentication, Sign In / Providers, "Allow new users to sign up" off. Diners never get accounts; staff are added by the owner (`scripts/add-staff.mjs` or the Team page).
+   - Either way, an account someone makes for themselves can read nothing: every database policy needs a row in `staff`, which only the owner can add. Staff accounts are created by the owner only.
+6. Create the first owner account:
+
+   ```bash
+   node scripts/add-staff.mjs
+   ```
+
+7. Phone checks (diners verify their number before ordering):
+   - Demo: set `TABLENINE_DEMO=1` and `OTP_MODE=demo`. The code is always `123456`, it is shown on screen, and nothing is sent.
+   - Live: set `OTP_MODE=whatsapp` and the `WHATSAPP_` settings. TableNine sends each code itself through Meta's WhatsApp Cloud API, using an approved authentication template with a "Copy code" button (body `{{1}}` is the code). The sending number must be a WhatsApp Business number on the Cloud API; don't register a number that is in use on personal WhatsApp.
+8. Online payment (optional): put Razorpay test keys in `.env.local`. In the Razorpay dashboard add a webhook to `<SITE_URL>/api/razorpay/webhook` with the events `payment.captured` and `payment.failed`, and use its secret as `RAZORPAY_WEBHOOK_SECRET`.
+
+## WhatsApp for each restaurant
+
+Each restaurant sends codes from its own number, under its own Meta business, verified in the restaurant's name. Meta bills the restaurant for the messages.
+
+1. The restaurant gets a number that is not on the WhatsApp or WhatsApp Business app (a new SIM, or a landline that can take a call for the code). Never use a staff member's personal WhatsApp number.
+2. The restaurant creates a Meta Business portfolio in its legal name at business.facebook.com, adds a payment method, and adds the Studio as an admin so we can set it up.
+3. The restaurant starts business verification in the portfolio's Security Centre and uploads the documents Meta asks for. Verification raises how many customers the number can message each day.
+4. In that portfolio: create a Business app, add WhatsApp, add the restaurant's number, and set the display name (Meta reviews it).
+5. Create the `tablenine_code` authentication template (language `en`, "Copy code" button).
+6. Create a system user with access to the app and the WhatsApp account, and generate a permanent token with `whatsapp_business_messaging` and `whatsapp_business_management`.
+7. In that restaurant's copy, set `OTP_MODE=whatsapp`, `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`. Until verification and template approval are done, keep `OTP_MODE=demo`.
+
+## Live demo on Cloudflare
+
+The demo runs as the Cloudflare Worker `tablenine-demo` at `https://tablenine.automation.agentninestudio.com`, built with OpenNext (`@opennextjs/cloudflare`). Cloudflare builds it from the repo, so `.env.local` is never part of the build. Don't deploy from a folder that has `.env.local`: OpenNext copies every `.env` value into the uploaded code.
+
+- `wrangler.jsonc`: the Worker name, the custom domain, and the plain settings `SITE_URL`, `TABLENINE_DEMO` and `OTP_MODE`.
+- `.env.production`: public values baked into the build: the Supabase URL, the publishable key, and `FRAME_ANCESTORS` (sites allowed to show TableNine in a frame).
+- Secrets, set on the Worker in the Cloudflare dashboard: `SUPABASE_SECRET_KEY` and `OTP_SECRET` (make a new one for production). Later: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and the `WHATSAPP_` settings.
+- Cloudflare build settings: build command `npm run cf:build`, deploy command `npm run cf:deploy`, root directory set to this folder.
+
+OpenNext warns that `proxy.ts` support and Cache Components are not fully supported on Cloudflare yet, so check the live site after each deploy: an order, staff sign-in, the kitchen board, and the QR print page. Cloudflare's local runtime doesn't start on Windows PCs that block unsigned programs, so test on the live address.
+
+## Scripts
+
+- `npm run dev`: start the dev server.
+- `npm run build`: production build.
+- `npm run cf:build` / `npm run cf:deploy`: Cloudflare build and deploy (used by Cloudflare's builds).
+- `npm run typecheck`: generate route types and run TypeScript.
+- `npm test`: run the unit tests.
+- `npm run lint`: run Biome.
+
+## Security follow-ups
+
+- Content-Security-Policy: not set yet. `next.config.ts` sends `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy` on every route. A CSP must allow Razorpay Checkout's script and frames (`checkout.razorpay.com`, `api.razorpay.com`); add it with nonces and test a payment before shipping it.
+- Abuse limits are counted in the database, not exact under heavy parallel load: 3 codes per number and 20 per table every 10 minutes, 200 codes an hour in total, and 8 orders per table every 10 minutes.

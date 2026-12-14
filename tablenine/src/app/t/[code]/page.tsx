@@ -1,0 +1,62 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { type CSSProperties, Suspense } from "react";
+import { textOn } from "@/lib/core";
+import { getMenu, getSettings, getTableByCode } from "@/lib/data";
+import { phoneCheckAvailable } from "@/lib/diner";
+import { isDemo, razorpayKeys } from "@/lib/env";
+import { Ordering } from "./Ordering";
+
+export const metadata: Metadata = { title: "Order from your table" };
+
+/** The diner's page, opened from the QR code on a table. */
+export default function TablePage({ params }: PageProps<"/t/[code]">) {
+  return (
+    <Suspense fallback={<MenuSkeleton />}>
+      <TableMenu params={params} />
+    </Suspense>
+  );
+}
+
+async function TableMenu({ params }: { params: PageProps<"/t/[code]">["params"] }) {
+  const { code } = await params;
+  const table = await getTableByCode(code);
+  if (!table) notFound();
+  const [settings, menu] = await Promise.all([getSettings(), getMenu()]);
+  const style = { "--accent": settings.brand_color, "--on-accent": textOn(settings.brand_color) } as CSSProperties;
+  return (
+    <div style={style}>
+      <Ordering
+        tableCode={code}
+        tableLabel={table.label}
+        settings={{ ...settings, pay_online: settings.pay_online && razorpayKeys() !== null }}
+        categories={menu.categories}
+        items={menu.items}
+        phoneCheck={phoneCheckAvailable()}
+        demo={isDemo()}
+      />
+    </div>
+  );
+}
+
+function MenuSkeleton() {
+  return (
+    <div
+      className="mx-auto max-w-2xl animate-pulse px-4 pt-6"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading the menu"
+    >
+      <div className="h-7 w-48 rounded-lg bg-soft" />
+      <div className="mt-3 h-4 w-64 rounded bg-soft" />
+      <div className="mt-8 flex gap-2">
+        {[1, 2, 3, 4].map((key) => (
+          <div key={key} className="h-9 w-24 rounded-full bg-soft" />
+        ))}
+      </div>
+      {[1, 2, 3, 4, 5].map((key) => (
+        <div key={key} className="mt-4 h-24 rounded-2xl bg-soft" />
+      ))}
+    </div>
+  );
+}
