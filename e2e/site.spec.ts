@@ -549,7 +549,7 @@ test.describe("search and AI readiness", () => {
     const home = (await graphOf("/")).slice(4);
     expect(home.map((node) => node["@type"])).toEqual(["ItemList"]);
     const items: Node[] = home[0]?.itemListElement.map((element: Node) => element.item);
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(6);
     for (const item of items) {
       const creators = JSON.stringify(item.creator);
       expect(creators).toContain(organizationId);
