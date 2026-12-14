@@ -36,7 +36,6 @@ export default async function Home() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-6 py-12">
       <Logo />
-      {demo ? <span className="chip w-fit">Demo</span> : null}
       <div className="flex items-start gap-3">
         <QrCode className="mt-0.5 size-6 shrink-0 text-muted" aria-hidden />
         <p className="text-lg leading-snug text-ink">Diners order by scanning the QR code on their table.</p>

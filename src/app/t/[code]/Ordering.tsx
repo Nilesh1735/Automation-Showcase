@@ -206,7 +206,7 @@ export function Ordering({ tableCode, tableLabel, settings, categories, items, p
           />
           {demo && (
             <p className="mt-3 rounded-xl bg-soft px-3 py-2 text-[13px] text-muted">
-              Demo restaurant. The menu and prices are examples, and orders go to the demo kitchen screen only.
+              The prices here are examples. Orders go to TableNine's own kitchen screen, not a restaurant.
             </p>
           )}
           {!settings.accepting_orders && (
@@ -689,7 +689,7 @@ function Checkout({
                   <>
                     {check.demoCode ? (
                       <p className="mt-3 rounded-xl border border-line bg-white px-3 py-2 text-sm" role="status">
-                        Demo code: <strong className="font-mono tracking-widest">{check.demoCode}</strong>. A live
+                        Your code: <strong className="font-mono tracking-widest">{check.demoCode}</strong>. A live
                         restaurant sends it on WhatsApp.
                       </p>
                     ) : (
