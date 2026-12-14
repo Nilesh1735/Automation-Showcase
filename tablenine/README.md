@@ -67,6 +67,6 @@ Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every
 ## Security follow-ups
 
 - Content-Security-Policy: set per request in `src/proxy.ts` (built by `src/lib/csp.ts`) with a fresh nonce for scripts. It allows Razorpay Checkout's script and frames and Supabase's live updates; test a real payment once Razorpay keys are added. `next.config.ts` adds HSTS, `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
-- Per-visitor limits for codes, orders and staff sign-in use Cloudflare rate-limit bindings in `wrangler.jsonc` (`src/lib/ratelimit.ts`); off Cloudflare they are skipped and the database limits still apply.
-- `/staff-view` (showcase only, `TABLENINE_DEMO=1`): a read-only staff portal with the live kitchen board, menu and table QR codes. Guests show by initial only; notes and phone numbers are never shown.
+- Per-visitor limits for codes (3 a minute, 10 an hour), orders (4 a minute, 20 an hour) and staff sign-in (5 a minute, 20 an hour) are counted in the `visitor_hits` table through the `visitor_hit` function (`src/lib/ratelimit.ts`). Visitors are keyed by a keyed hash of their IP address; the address itself is not stored, and rows older than an hour are deleted.
+- `/staff-view` (showcase only, needs `TABLENINE_DEMO=1` and `TABLENINE_STAFF_VIEW=1`): a read-only staff portal with the live kitchen board, menu and table QR codes. Guests show by initial only; notes and phone numbers are never shown.
 - Abuse limits are counted in the database, not exact under heavy parallel load: 3 codes per number and 20 per table every 10 minutes, 200 codes an hour in total, and 8 orders per table every 10 minutes.

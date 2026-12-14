@@ -647,7 +647,9 @@ function Checkout({
                   <>
                     <ul className="mt-3 space-y-1.5 text-sm">
                       {offerOn && <li>{dinerMessage("numberNew", { offer: offerPhrase })}</li>}
-                      <li>{dinerMessage("numberRegular", { restaurant: settings.restaurant_name })}</li>
+                      {offerSignup && (
+                        <li>{dinerMessage("numberRegular", { restaurant: settings.restaurant_name })}</li>
+                      )}
                     </ul>
                     <button type="button" className="btn btn-ink mt-3 w-full" onClick={() => setAddNumber(true)}>
                       {dinerMessage("numberButton")}

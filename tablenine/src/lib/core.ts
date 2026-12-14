@@ -119,26 +119,26 @@ export function orderLabel(number: number) {
   return `#${String(number).padStart(3, "0")}`;
 }
 
-/** Control characters and the invisible marks that reverse or hide text (used to disguise a note on the board). */
-function isHiddenCharacter(code: number) {
-  return (
-    code < 0x20 ||
-    (code >= 0x7f && code <= 0x9f) ||
-    code === 0x061c ||
-    code === 0x200b ||
-    code === 0x200e ||
-    code === 0x200f ||
-    (code >= 0x202a && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff
-  );
+/** Blank-looking letters that aren't format characters but render as nothing (Hangul and Braille fillers). */
+const blankFillers = new Set([0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0x034f]);
+const formatCharacter = /\p{Cf}/u;
+
+/**
+ * Control characters and invisible format marks (text-direction overrides, zero-width spaces, soft hyphens, tag
+ * characters) that can reverse, hide or blank out a note on the kitchen board. The zero-width joiners that emoji
+ * and Indian scripts need are kept.
+ */
+function isHiddenCharacter(character: string) {
+  const code = character.codePointAt(0) ?? 0;
+  if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || blankFillers.has(code)) return true;
+  return formatCharacter.test(character) && code !== 0x200c && code !== 0x200d;
 }
 
 /** Trims and shortens text typed by a visitor, without control or text-direction characters. */
 export function cleanText(value: unknown, max: number) {
   const spaced = String(value ?? "").replace(/\s+/g, " ");
   return Array.from(spaced)
-    .filter((character) => !isHiddenCharacter(character.codePointAt(0) ?? 0))
+    .filter((character) => !isHiddenCharacter(character))
     .join("")
     .trim()
     .slice(0, max);
