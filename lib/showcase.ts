@@ -160,7 +160,7 @@ export const showcaseEntries: ShowcaseEntry[] = [
       alt: "TableNine menu for Table 1 with a first visit offer, dish pictures and two items in the order"
     },
     liveUrl: "https://tablenine.automation.agentninestudio.com/t/de3000000000000000000001",
-    addressBar: "tablenine.automation.agentninestudio.com",
+    addressBar: "TableNine",
     kind: "site",
     tryLive: "Order from Table 1 on your phone and follow the order as the kitchen moves it along.",
     builtWith: "Next.js, Supabase and Cloudflare",
