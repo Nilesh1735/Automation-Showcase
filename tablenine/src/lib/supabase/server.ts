@@ -1,15 +1,12 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
-import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { supabasePublishableKey, supabaseSecretKey, supabaseUrl } from "@/lib/env";
 
 /** A client acting as the signed-in staff member, so the database's policies apply. */
 export async function staffClient() {
   const store = await cookies();
-  // Supabase reads the clock to check the session; io() keeps that read out of prefetches (Next.js partial prefetching).
-  await io();
   return createServerClient(supabaseUrl(), supabasePublishableKey(), {
     cookies: {
       getAll: () => store.getAll(),
