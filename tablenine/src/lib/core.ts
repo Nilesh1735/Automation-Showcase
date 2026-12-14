@@ -119,10 +119,27 @@ export function orderLabel(number: number) {
   return `#${String(number).padStart(3, "0")}`;
 }
 
-/** Trims and shortens text typed by a visitor. */
+/** Control characters and the invisible marks that reverse or hide text (used to disguise a note on the board). */
+function isHiddenCharacter(code: number) {
+  return (
+    code < 0x20 ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0x061c ||
+    code === 0x200b ||
+    code === 0x200e ||
+    code === 0x200f ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069) ||
+    code === 0xfeff
+  );
+}
+
+/** Trims and shortens text typed by a visitor, without control or text-direction characters. */
 export function cleanText(value: unknown, max: number) {
-  return String(value ?? "")
-    .replace(/\s+/g, " ")
+  const spaced = String(value ?? "").replace(/\s+/g, " ");
+  return Array.from(spaced)
+    .filter((character) => !isHiddenCharacter(character.codePointAt(0) ?? 0))
+    .join("")
     .trim()
     .slice(0, max);
 }
