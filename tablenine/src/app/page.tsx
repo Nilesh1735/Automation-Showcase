@@ -84,9 +84,18 @@ function Walkthrough() {
           diner follows it until it is served. They pay at the counter or online.
         </p>
         <p className="rounded-xl bg-soft px-4 py-3 text-sm leading-relaxed text-ink">
-          To see it end to end, open the staff portal on one screen and a table on your phone. Place an order and watch
-          it arrive.
+          To see it end to end, open the staff view on one screen and a table on your phone. Place an order and watch it
+          arrive on the kitchen board.
         </p>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/staff-view" className="btn btn-ink">
+            Open the staff view
+            <ArrowRight className="size-4" aria-hidden />
+          </Link>
+          <Link href="#diner" className="btn btn-ghost">
+            Order from a table
+          </Link>
+        </div>
       </header>
 
       <section aria-labelledby="diner" className="flex flex-col gap-4">
@@ -104,7 +113,8 @@ function Walkthrough() {
           id="staff"
           title="2. Run it as the restaurant"
         >
-          Staff sign in to the portal. Owners and managers see every area; the kitchen sees orders and the menu.
+          The staff view shows the portal read-only, with the kitchen board updating live. Staff sign in to change
+          things: owners and managers see every area; the kitchen sees orders and the menu.
         </StepHeading>
         <ul className="card divide-y divide-line">
           {staffAreas.map(([name, text]) => (
@@ -114,10 +124,15 @@ function Walkthrough() {
             </li>
           ))}
         </ul>
-        <Link href="/admin/login" className="btn btn-ink w-fit">
-          Staff sign-in
-          <ArrowRight className="size-4" aria-hidden />
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/staff-view" className="btn btn-ink">
+            Open the staff view
+            <ArrowRight className="size-4" aria-hidden />
+          </Link>
+          <Link href="/admin/login" className="btn btn-ghost">
+            Staff sign-in
+          </Link>
+        </div>
       </section>
 
       <section aria-labelledby="follow">

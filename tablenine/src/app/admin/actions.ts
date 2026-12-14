@@ -6,6 +6,7 @@ import { z } from "zod";
 import { cleanText, isHexColor, orderStatuses, parseImageUrl, parseRupees } from "@/lib/core";
 import { requireManager, requireOwner, requireStaff } from "@/lib/staff";
 import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
+import { visitorMayContinue } from "@/lib/ratelimit";
 
 // Staff actions. Each one checks who is signed in, and runs as that person so the database's policies apply too.
 
@@ -21,6 +22,7 @@ export async function signInAction(_state: FormState, form: FormData): Promise<F
   const email = cleanText(form.get("email"), 200).toLowerCase();
   const password = String(form.get("password") ?? "").slice(0, 200);
   if (!email || !password) return failed("Enter your email and password.");
+  if (!(await visitorMayContinue("signIn"))) return failed("Too many tries just now. Wait a minute and try again.");
   const supabase = await staffClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return failed("That email and password don't match.");
