@@ -13,8 +13,8 @@ function frameAncestors() {
 }
 
 /**
- * A frame rule on every response, including files and 404s the proxy skips. Pages also get the full policy from the
- * proxy; browsers apply both, so the stricter one wins.
+ * A frame rule for the files the proxy skips (see the matcher in proxy.ts). Only those: on Cloudflare Workers a
+ * Content-Security-Policy set here replaces the full policy the proxy sets on pages.
  */
 function frameHeaders() {
   const ancestors = frameAncestors();
@@ -35,12 +35,19 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Content-Type-Options", value: "nosniff" },
-          ...frameHeaders(),
           {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=()"
           }
         ]
+      },
+      {
+        source: "/:file(favicon\\.ico|icon\\.svg|apple-icon\\.png)",
+        headers: frameHeaders()
+      },
+      {
+        source: "/menu/:file([^/]+\\.svg)",
+        headers: frameHeaders()
       },
       {
         // The staff portal is never shown in a frame, even on the sites allowed to frame the diner pages.
