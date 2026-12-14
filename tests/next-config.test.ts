@@ -29,6 +29,7 @@ describe("security headers", () => {
   it("let only the listed https sites show TableNine in a frame", async () => {
     const headers = await headersFor("https://automation.agentninestudio.com http://bad.example javascript:x");
     expect(headers["X-Frame-Options"]).toBeUndefined();
+    expect(headers["Content-Security-Policy"]).toBe("frame-ancestors 'self' https://automation.agentninestudio.com");
     vi.resetModules();
     const { default: nextConfig } = await import("../next.config");
     expect(nextConfig.env?.TABLENINE_FRAME_ANCESTORS).toBe("https://automation.agentninestudio.com");

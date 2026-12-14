@@ -22,7 +22,7 @@ export async function signInAction(_state: FormState, form: FormData): Promise<F
   const email = cleanText(form.get("email"), 200).toLowerCase();
   const password = String(form.get("password") ?? "").slice(0, 200);
   if (!email || !password) return failed("Enter your email and password.");
-  if (!(await visitorMayContinue("signIn"))) return failed("Too many tries just now. Wait a minute and try again.");
+  if (!(await visitorMayContinue("sign_in"))) return failed("Too many tries just now. Wait a minute and try again.");
   const supabase = await staffClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return failed("That email and password don't match.");

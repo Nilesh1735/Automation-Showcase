@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import QRCode from "qrcode";
 import { Logo } from "@/components/Logo";
 import { formatPaise, type OrderStatus, statusNames } from "@/lib/core";
 import { type DiningTable, getMenu, type Order, orderColumns } from "@/lib/data";
-import { isDemo, siteUrl } from "@/lib/env";
+import { staffViewPublic } from "@/lib/env";
+import { tableQrSvg } from "@/lib/qr";
 import { serviceClient } from "@/lib/supabase/server";
 import { startOfTodayIST } from "../admin/(portal)/orders/today";
 import { AutoRefresh } from "./AutoRefresh";
@@ -28,7 +28,7 @@ const boardColumns: OrderStatus[] = ["placed", "preparing", "ready", "served"];
  */
 export default async function StaffView({ searchParams }: PageProps<"/staff-view">) {
   await connection();
-  if (!isDemo()) notFound();
+  if (!staffViewPublic()) notFound();
   const { tab: requested } = await searchParams;
   const tab: Tab = tabs.some(([id]) => id === requested) ? (requested as Tab) : "orders";
 
@@ -102,7 +102,7 @@ async function OrdersBoard() {
   const orders = (data ?? []) as unknown as Order[];
   return (
     <section aria-labelledby="board" className="flex flex-col gap-4">
-      <AutoRefresh seconds={8} />
+      <AutoRefresh seconds={10} />
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 id="board" className="text-2xl font-semibold tracking-tight text-ink">
           Today&apos;s orders
@@ -128,7 +128,7 @@ async function OrdersBoard() {
                     No orders
                   </p>
                 ) : (
-                  inColumn.map((order) => <OrderCard key={order.id} order={order} />)
+                  inColumn.map((order) => <OrderCard key={order.number} order={order} />)
                 )}
               </div>
             );
@@ -153,7 +153,7 @@ function OrderCard({ order }: { order: Order }) {
       </div>
       <ul className="flex flex-col gap-1 text-[15px] text-ink">
         {order.order_items.map((item) => (
-          <li key={item.id} className="flex gap-2">
+          <li key={item.name} className="flex gap-2">
             <span className="font-semibold tabular-nums">{item.quantity}×</span>
             <span>{item.name}</span>
           </li>
@@ -212,13 +212,10 @@ async function TableCodes() {
     .select("id, label, code, active, position")
     .eq("active", true)
     .order("position");
-  const base = siteUrl();
   const tables = await Promise.all(
-    ((data ?? []) as DiningTable[]).map(async (table) => ({
-      table,
-      svg: await QRCode.toString(`${base}/t/${table.code}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" })
-    }))
+    ((data ?? []) as DiningTable[]).map(async (table) => ({ table, svg: await tableQrSvg(table.code) }))
   );
+
   return (
     <section aria-labelledby="tables" className="flex flex-col gap-4">
       <div>

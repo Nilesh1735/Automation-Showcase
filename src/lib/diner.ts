@@ -212,7 +212,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
   let contact = "";
   if (input.guest) {
     const phone = normaliseIndianMobile(input.guest.phone);
-    if (!phone || !(await checkProof(phone, input.guest.proof))) {
+    if (!phone || !phoneCheckAvailable() || !(await checkProof(phone, input.guest.proof))) {
       return { ok: false, error: "Please check your number again." };
     }
     contact = phone;

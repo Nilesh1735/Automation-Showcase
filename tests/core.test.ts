@@ -197,6 +197,11 @@ describe("cleanText", () => {
     expect(cleanText(undefined, 5)).toBe("");
   });
 
+  it("drops soft hyphens, tag characters, word joiners and blank fillers", () => {
+    expect(cleanText("A\u00adB\u{E0041}C\u2060D\u3164E\u2800F\u180eG\u034fH", 40)).toBe("ABCDEFGH");
+    expect(cleanText("\u3164\u3164", 10)).toBe("");
+  });
+
   it("drops control and text-direction characters but keeps emoji and Hindi", () => {
     expect(cleanText("no \u202eonion\u202c please\u0007", 40)).toBe("no onion please");
     expect(cleanText("\u200f\u2066Ravi\u2069\ufeff", 20)).toBe("Ravi");
