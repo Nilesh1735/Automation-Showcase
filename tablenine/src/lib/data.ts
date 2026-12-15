@@ -1,5 +1,5 @@
 import "server-only";
-import type { OrderStatus } from "@/lib/core";
+import { type ChoiceGroup, type OrderStatus, readChoices } from "@/lib/core";
 import { orderColumns, settingsColumns } from "@/lib/columns";
 import { safeEqual } from "@/lib/crypto";
 import { serviceClient } from "@/lib/supabase/server";
@@ -19,6 +19,7 @@ export type Settings = {
   welcome_offer_enabled: boolean;
   welcome_offer: string;
   welcome_discount_percent: number;
+  logo_url: string | null;
 };
 
 export type Category = { id: string; name: string; position: number };
@@ -32,13 +33,29 @@ export type MenuItem = {
   available: boolean;
   position: number;
   image_url: string | null;
+  choices: ChoiceGroup[];
 };
-export type DiningTable = { id: string; label: string; code: string; active: boolean; position: number };
-export type OrderItem = { id: string; name: string; veg: boolean; unit_price_paise: number; quantity: number };
+export type DiningTable = {
+  id: string;
+  label: string;
+  code: string;
+  active: boolean;
+  position: number;
+  pickup: boolean;
+};
+export type OrderItem = {
+  id: string;
+  name: string;
+  veg: boolean;
+  unit_price_paise: number;
+  quantity: number;
+  choices: string;
+};
 export type Order = {
   id: string;
   number: number;
   table_label: string;
+  pickup: boolean;
   guest_name: string;
   note: string;
   offer_text: string;
@@ -68,7 +85,7 @@ export async function getTableByCode(code: string): Promise<DiningTable | null> 
   if (!/^[0-9a-f]{24}$/.test(code)) return null;
   const { data } = await serviceClient()
     .from("dining_tables")
-    .select("id, label, code, active, position")
+    .select("id, label, code, active, position, pickup")
     .eq("code", code)
     .maybeSingle();
   return data?.active ? data : null;
@@ -80,13 +97,16 @@ export async function getMenu(): Promise<{ categories: Category[]; items: MenuIt
     client.from("categories").select("id, name, position").order("position").order("name"),
     client
       .from("menu_items")
-      .select("id, category_id, name, description, price_paise, veg, available, position, image_url")
+      .select("id, category_id, name, description, price_paise, veg, available, position, image_url, choices")
       .order("position")
       .order("name")
   ]);
   if (categories.error) fail("the menu", categories.error);
   if (items.error) fail("the menu", items.error);
-  return { categories: categories.data, items: items.data };
+  return {
+    categories: categories.data,
+    items: items.data.map((item) => ({ ...item, choices: readChoices(item.choices) }))
+  };
 }
 
 /** Whether a token is the one in this order's status link. Looked up by order id, then compared in constant time. */

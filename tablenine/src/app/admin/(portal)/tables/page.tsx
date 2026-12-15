@@ -11,7 +11,7 @@ import { TableCard } from "./TableCard";
 export default function TablesPage() {
   return (
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Tables and QR codes</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Tables, counters and QR codes</h1>
       <Suspense fallback={<TablesSkeleton />}>
         <TablesContent />
       </Suspense>
@@ -24,7 +24,7 @@ async function TablesContent() {
   const supabase = await staffClient();
   const { data, error } = await supabase
     .from("dining_tables")
-    .select("id, label, code, active, position")
+    .select("id, label, code, active, position, pickup")
     .order("position");
   if (error) {
     return (
@@ -59,7 +59,8 @@ async function TablesContent() {
 
       {tables.length === 0 ? (
         <p className="card p-6 text-center text-sm text-muted">
-          No tables yet. Add your first table above, then print its QR code and place it on the table.
+          Nothing here yet. Add a table, or a counter where guests order and collect, then print its QR code and put it
+          in place.
         </p>
       ) : (
         <ul className="grid gap-4 lg:grid-cols-2">

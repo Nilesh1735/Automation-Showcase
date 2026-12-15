@@ -111,7 +111,7 @@ describe("priceCart", () => {
       0
     );
     expect(result.lines.map((line) => line.menu_item_id)).toEqual(["b"]);
-    expect(result.unavailable).toEqual(["Fish", "A dish"]);
+    expect(result.unavailable).toEqual(["Fish", "An item"]);
     expect(result.total).toBe(6500);
   });
   it("merges duplicate lines", () => {
@@ -208,6 +208,36 @@ describe("cleanText", () => {
     expect(cleanText("\u{1F468}\u200d\u{1F469} \u0930\u0935\u093f", 20)).toBe(
       "\u{1F468}\u200d\u{1F469} \u0930\u0935\u093f"
     );
+  });
+
+  it("drops the ignorable characters that showed as blank on the kitchen board", () => {
+    expect(cleanText("A\u17b4B\u17b5C\u180bD\u180cE\u180dF\ufe00G\u{E0100}H", 40)).toBe("ABCDEFGH");
+    expect(cleanText("\u17b4\u180b\ufe00\u{E0100}\u200b", 20)).toBe("");
+    expect(cleanText("\u200d\u200c\ufe0f", 20)).toBe("");
+    expect(cleanText("\u0301\u0301", 20)).toBe("");
+  });
+
+  it("keeps the emoji selector and keycaps", () => {
+    expect(cleanText("\u2764\ufe0f 1\ufe0f\u20e3", 20)).toBe("\u2764\ufe0f 1\ufe0f\u20e3");
+  });
+
+  it("caps marks stacked on one letter", () => {
+    const zalgo = `Z${"\u0336\u0489\u0353".repeat(20)}a`;
+    expect(cleanText(zalgo, 200)).toBe("Z\u0336\u0489\u0353a");
+    expect(cleanText("\u0915\u093c\u093f\u0902", 20)).toBe("\u0915\u093c\u093f\u0902");
+  });
+
+  it("never cuts through an emoji or leaves half of one", () => {
+    const note = `${"x".repeat(199)}\u{1F600}tail`;
+    const cut = cleanText(note, 200);
+    expect(cut).toBe(`${"x".repeat(199)}\u{1F600}`);
+    expect(cut.isWellFormed()).toBe(true);
+    expect(cleanText(`${"x".repeat(199)}\u{1F468}\u200d\u{1F469}`, 200)).toBe("x".repeat(199));
+    expect(cleanText("ab\ud83dcd", 10)).toBe("abcd");
+  });
+
+  it("counts length in code points, as the database does", () => {
+    expect(Array.from(cleanText("\u{1F600}".repeat(300), 200))).toHaveLength(200);
   });
 });
 

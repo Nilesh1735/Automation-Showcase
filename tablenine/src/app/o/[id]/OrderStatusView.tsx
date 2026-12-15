@@ -1,18 +1,18 @@
 "use client";
 
-import { Check, ChefHat, CookingPot, Gift, UtensilsCrossed } from "lucide-react";
+import { Check, ChefHat, CookingPot, Gift, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { VegMark } from "@/components/VegMark";
-import { dinerStatus, formatPaise, type OrderStatus, orderLabel } from "@/lib/core";
+import { dinerStatus, finishedName, formatPaise, type OrderStatus, orderLabel, pickupStatus } from "@/lib/core";
 import type { Order } from "@/lib/data";
 import { dinerMessage } from "@/lib/messages";
 
-const steps: { status: OrderStatus; label: string; icon: typeof Check }[] = [
+const stepsFor = (pickup: boolean): { status: OrderStatus; label: string; icon: typeof Check }[] => [
   { status: "placed", label: "Received", icon: Check },
   { status: "preparing", label: "Preparing", icon: CookingPot },
   { status: "ready", label: "Ready", icon: ChefHat },
-  { status: "served", label: "Served", icon: UtensilsCrossed }
+  { status: "served", label: finishedName(pickup), icon: pickup ? ShoppingBag : UtensilsCrossed }
 ];
 
 const paymentText = {
@@ -52,17 +52,20 @@ export function OrderStatusView({
     return () => window.clearInterval(timer);
   }, [order.id, token, live.status]);
 
+  const steps = stepsFor(order.pickup);
   const reached = steps.findIndex((step) => step.status === live.status);
 
   return (
     <main className="mx-auto min-h-dvh max-w-md px-4 py-8">
       <p className="text-sm font-medium text-muted">{restaurantName}</p>
       <h1 className="mt-1 text-3xl font-semibold tracking-tight">Order {orderLabel(order.number)}</h1>
-      <p className="mt-1 text-muted">Table {order.table_label}</p>
+      <p className="mt-1 text-muted">
+        {order.pickup ? `${order.table_label}. Show this number when you collect.` : `Table ${order.table_label}`}
+      </p>
 
       <section className="card mt-6 p-5">
         <p className="text-lg font-semibold" aria-live="polite">
-          {dinerStatus[live.status]}
+          {(order.pickup ? pickupStatus : dinerStatus)[live.status]}
         </p>
         {live.status !== "cancelled" && (
           <ol className="mt-5 grid grid-cols-4 gap-1">
@@ -98,6 +101,7 @@ export function OrderStatusView({
               <VegMark veg={item.veg} />
               <span className="flex-1">
                 {item.quantity} × {item.name}
+                {item.choices && <span className="block text-sm text-muted">{item.choices}</span>}
               </span>
               <span className="tabular-nums">{formatPaise(item.unit_price_paise * item.quantity)}</span>
             </li>
@@ -109,7 +113,7 @@ export function OrderStatusView({
             {dinerMessage("orderOffer", { offer: order.offer_text })}
           </p>
         )}
-        {order.note && <p className="mt-3 text-sm text-muted">Note: {order.note}</p>}
+        {order.note && <p className="mt-3 overflow-hidden text-sm break-words text-muted">Note: {order.note}</p>}
         <dl className="mt-4 space-y-1 border-t border-line pt-3 text-[15px] tabular-nums">
           {order.discount_paise > 0 && (
             <div className="flex justify-between font-medium text-veg">

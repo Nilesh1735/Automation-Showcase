@@ -3,10 +3,19 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { cleanText, isHexColor, orderStatuses, parseImageUrl, parseRupees } from "@/lib/core";
+import {
+  cleanText,
+  isHexColor,
+  orderStatuses,
+  parseChoicesText,
+  parseImageUrl,
+  parseRupees,
+  placeName
+} from "@/lib/core";
 import { requireManager, requireOwner, requireStaff } from "@/lib/staff";
 import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
-import { visitorMayContinue } from "@/lib/ratelimit";
+import { limitMessage } from "@/lib/messages";
+import { takeVisitorHit } from "@/lib/ratelimit";
 
 // Staff actions. Each one checks who is signed in, and runs as that person so the database's policies apply too.
 
@@ -22,10 +31,13 @@ export async function signInAction(_state: FormState, form: FormData): Promise<F
   const email = cleanText(form.get("email"), 200).toLowerCase();
   const password = String(form.get("password") ?? "").slice(0, 200);
   if (!email || !password) return failed("Enter your email and password.");
-  if (!(await visitorMayContinue("sign_in"))) return failed("Too many tries just now. Wait a minute and try again.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return failed("Enter a valid email address.");
+  const pass = await takeVisitorHit("sign_in");
+  if (!pass.ok) return failed(limitMessage("sign_in", pass.scope, pass.retryAfterSeconds));
   const supabase = await staffClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return failed("That email and password don't match.");
+  await pass.release();
   redirect("/admin/orders");
 }
 
@@ -100,11 +112,21 @@ export async function saveItemAction(_state: FormState, form: FormData): Promise
   const price = parseRupees(String(form.get("price") ?? ""));
   const veg = form.get("veg") === "veg";
   const image = parseImageUrl(form.get("image_url"));
-  if (!name) return failed("Give the dish a name.");
+  const choices = parseChoicesText(String(form.get("choices") ?? "").slice(0, 2500));
+  if (!name) return failed("Give the item a name.");
   if (price === null) return failed("Enter a price in rupees, like 250 or 249.50.");
   if (!z.uuid().safeParse(categoryId).success) return failed("Choose a section.");
   if (!image.ok) return failed("Use a picture link that starts with https://, or leave it empty.");
-  const values = { name, description, category_id: categoryId, price_paise: price, veg, image_url: image.value };
+  if (!choices.ok) return failed(choices.error);
+  const values = {
+    name,
+    description,
+    category_id: categoryId,
+    price_paise: price,
+    veg,
+    image_url: image.value,
+    choices: choices.value
+  };
   const supabase = await staffClient();
   const { error } = id
     ? await supabase.from("menu_items").update(values).eq("id", id)
@@ -141,7 +163,7 @@ export async function deleteCategoryAction(categoryId: string) {
   const supabase = await staffClient();
   const { error } = await supabase.from("categories").delete().eq("id", categoryId);
   revalidatePath("/admin/menu");
-  return error ? failed("Move or delete this section's dishes first.") : { error: "" };
+  return error ? failed("Move or delete this section's items first.") : { error: "" };
 }
 
 /* Tables --------------------------------------------------------------------------------------------------------- */
@@ -149,12 +171,14 @@ export async function deleteCategoryAction(categoryId: string) {
 export async function addTableAction(_state: FormState, form: FormData): Promise<FormState> {
   await requireManager();
   const label = cleanText(form.get("label"), 30);
-  if (!label) return failed("Give the table a name or number.");
+  const pickup = form.get("pickup") === "on";
+  if (!label)
+    return failed(pickup ? "Give the pickup point a name, like Counter." : "Give the table a name or number.");
   const supabase = await staffClient();
-  const { error } = await supabase.from("dining_tables").insert({ label, position: Date.now() % 1_000_000 });
+  const { error } = await supabase.from("dining_tables").insert({ label, pickup, position: Date.now() % 1_000_000 });
   revalidatePath("/admin/tables");
-  if (error?.code === "23505") return failed(`There's already a table called ${label}.`);
-  return error ? failed() : { error: "", done: `Table ${label} added.` };
+  if (error?.code === "23505") return failed(`There's already a table or counter called ${label}.`);
+  return error ? failed() : { error: "", done: `${placeName(label, pickup)} added.` };
 }
 
 export async function setTableActiveAction(tableId: string, active: boolean) {
@@ -217,11 +241,21 @@ export async function recordOfferAction(_state: FormState, form: FormData): Prom
 
 /* Settings ------------------------------------------------------------------------------------------------------- */
 
+const logoSchema = z.union([
+  z.literal(""),
+  z
+    .url({ protocol: /^https$/, hostname: z.regexes.domain })
+    .max(500)
+    .regex(/^https:\/\/[^\s"'<>]+$/)
+]);
+
 export async function saveSettingsAction(_state: FormState, form: FormData): Promise<FormState> {
   await requireManager();
   const color = String(form.get("brand_color") ?? "");
   const tax = Number(form.get("tax_percent"));
   const discount = Number(form.get("welcome_discount_percent"));
+  const logo = logoSchema.safeParse(String(form.get("logo_url") ?? "").trim());
+  if (!logo.success) return failed("Use a logo link that starts with https://, or leave it empty.");
   const values = {
     restaurant_name: cleanText(form.get("restaurant_name"), 80),
     tagline: cleanText(form.get("tagline"), 140),
@@ -234,9 +268,10 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     tax_label: cleanText(form.get("tax_label"), 20) || "GST",
     welcome_offer_enabled: form.get("welcome_offer_enabled") === "on",
     welcome_offer: cleanText(form.get("welcome_offer"), 120) || "10% off your first order",
-    welcome_discount_percent: Number.isFinite(discount) ? Math.min(50, Math.max(0, Math.round(discount))) : 0
+    welcome_discount_percent: Number.isFinite(discount) ? Math.min(50, Math.max(0, Math.round(discount))) : 0,
+    logo_url: logo.data || null
   };
-  if (!values.restaurant_name) return failed("Enter the restaurant's name.");
+  if (!values.restaurant_name) return failed("Enter the name guests know you by.");
   if (!values.pay_at_counter && !values.pay_online) return failed("Keep at least one way to pay switched on.");
   const supabase = await staffClient();
   const { error } = await supabase.from("settings").update(values).eq("id", true);

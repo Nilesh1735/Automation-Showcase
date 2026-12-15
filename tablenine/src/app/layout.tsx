@@ -7,7 +7,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "TableNine", template: "%s | TableNine" },
-  description: "Order from your table: scan the QR code, choose from the menu and pay at the counter or online.",
+  description: "Order from your table or the counter: scan the QR code, choose from the menu and pay at the counter or online.",
   robots: { index: false, follow: false }
 };
 

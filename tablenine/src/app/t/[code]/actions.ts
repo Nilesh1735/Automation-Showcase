@@ -21,7 +21,16 @@ export async function verifyCodeAction(phone: string, code: string) {
 const orderSchema = z.object({
   tableCode: short(64),
   cart: z
-    .array(z.object({ itemId: z.uuid(), quantity: z.number().int().min(1).max(50) }))
+    .array(
+      z.object({
+        itemId: z.uuid(),
+        quantity: z.number().int().min(1).max(50),
+        choices: z
+          .array(z.object({ group: short(60), option: short(60) }))
+          .max(80)
+          .optional()
+      })
+    )
     .min(1)
     .max(40),
   note: short(400),

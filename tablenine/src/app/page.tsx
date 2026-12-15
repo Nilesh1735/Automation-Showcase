@@ -3,17 +3,21 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { Logo } from "@/components/Logo";
+import { contactQrSvg } from "@/components/qr-stand/qr";
+import { loadStandBrand } from "@/components/qr-stand/standBrand";
+import { StandPreview } from "@/components/qr-stand/StandPreview";
+import { placeName } from "@/lib/core";
 import { isDemo, staffViewPublic } from "@/lib/env";
 import { tableQrSvg } from "@/lib/qr";
 import { serviceClient } from "@/lib/supabase/server";
 
-/** Every active table's QR code, read live so a table whose code was replaced still shows its current one. */
+/** Every active table's and pickup point's QR code, read live so a replaced code shows its current one. */
 async function TableCodes() {
-  let tables: { label: string; code: string }[] = [];
+  let tables: { label: string; code: string; pickup: boolean }[] = [];
   try {
     const { data } = await serviceClient()
       .from("dining_tables")
-      .select("label, code")
+      .select("label, code, pickup")
       .eq("active", true)
       .order("position");
     tables = data ?? [];
@@ -33,16 +37,53 @@ async function TableCodes() {
             <span
               className="block w-full [&>svg]:h-auto [&>svg]:w-full"
               role="img"
-              aria-label={`QR code for table ${table.label}`}
+              aria-label={`QR code for ${placeName(table.label, table.pickup)}`}
               // biome-ignore lint/security/noDangerouslySetInnerHtml: the SVG is generated on the server from our own table address
               dangerouslySetInnerHTML={{ __html: table.svg }}
             />
-            <span className="text-[15px] font-semibold text-ink">Table {table.label}</span>
+            <span className="text-[15px] font-semibold text-ink">{placeName(table.label, table.pickup)}</span>
           </Link>
         </li>
       ))}
     </ul>
   );
+}
+
+/** The table stand as the first table's guests would see it, for showing a client. */
+async function StandShowcase() {
+  try {
+    const client = serviceClient();
+    const { data } = await client
+      .from("dining_tables")
+      .select("label, code, pickup")
+      .eq("active", true)
+      .order("position")
+      .limit(1);
+    const table = data?.[0];
+    if (!table) return null;
+    const [brand, qrSvg, contactSvg] = await Promise.all([
+      loadStandBrand(client),
+      tableQrSvg(table.code),
+      contactQrSvg()
+    ]);
+    return (
+      <section aria-labelledby="stand" className="flex flex-col gap-3">
+        <h2 id="stand" className="text-xl font-semibold tracking-tight text-ink">
+          How your stand looks
+        </h2>
+        <StandPreview
+          placeLabel={placeName(table.label, table.pickup)}
+          pickup={table.pickup}
+          restaurant={brand.name}
+          logoUrl={brand.logoUrl}
+          qrSvg={qrSvg}
+          contactSvg={contactSvg}
+        />
+      </section>
+    );
+  } catch {
+    return null;
+  }
 }
 
 function Showcase() {
@@ -51,11 +92,11 @@ function Showcase() {
       <header className="flex flex-col gap-4">
         <Logo />
         <h1 className="text-3xl font-semibold tracking-tight text-balance text-ink">
-          QR table ordering for restaurants
+          QR ordering for restaurants and cafes
         </h1>
         <p className="max-w-xl text-lg leading-snug text-muted">
-          Scan a table&apos;s code with your phone and order. Open the staff view on this screen to watch the order
-          reach the kitchen board.
+          Scan a table&apos;s code, or the counter&apos;s, with your phone and order. Open the staff view on this screen
+          to watch the order reach the kitchen board.
         </p>
         <div className="flex flex-wrap gap-3">
           {staffViewPublic() && (
@@ -69,9 +110,12 @@ function Showcase() {
           </Link>
         </div>
       </header>
+      <Suspense fallback={<div className="h-96 rounded-3xl bg-soft" aria-hidden />}>
+        <StandShowcase />
+      </Suspense>
       <section aria-labelledby="tables" className="flex flex-col gap-3">
         <h2 id="tables" className="text-xl font-semibold tracking-tight text-ink">
-          Scan a table to order
+          Scan a code to order
         </h2>
         <Suspense fallback={<div className="h-40 rounded-2xl bg-soft" />}>
           <TableCodes />
@@ -90,7 +134,9 @@ export default async function Home() {
       <Logo />
       <div className="flex items-start gap-3">
         <QrCode className="mt-0.5 size-6 shrink-0 text-muted" aria-hidden />
-        <p className="text-lg leading-snug text-ink">Diners order by scanning the QR code on their table.</p>
+        <p className="text-lg leading-snug text-ink">
+          Guests order by scanning the QR code on their table or at the counter.
+        </p>
       </div>
       <Link href="/admin/login" className="btn btn-ghost w-fit">
         Staff sign-in

@@ -25,7 +25,7 @@ export function AddTableForm() {
       className="w-full sm:max-w-md"
     >
       <label htmlFor="table-label" className="label">
-        Add a table
+        Add a table or counter
       </label>
       <div className="flex gap-2">
         <input
@@ -34,13 +34,17 @@ export function AddTableForm() {
           className="field flex-1"
           maxLength={30}
           required
-          placeholder="Name or number, like 7 or Patio 2"
+          placeholder="Like 7, Patio 2 or Counter"
         />
         <button type="submit" className="btn btn-ink shrink-0" disabled={pending}>
           <Plus className="size-4" aria-hidden="true" />
           {pending ? "Adding…" : "Add"}
         </button>
       </div>
+      <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 py-1">
+        <input type="checkbox" name="pickup" className="mt-1 size-5 shrink-0 accent-[var(--color-ink)]" />
+        <span className="text-sm font-medium">Pickup point (guests order and collect at the counter)</span>
+      </label>
       <p className="mt-1.5 min-h-5 text-sm" role={state.error ? "alert" : "status"}>
         {state.error ? (
           <span className="text-nonveg">{state.error}</span>
