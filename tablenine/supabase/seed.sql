@@ -83,7 +83,7 @@ insert into public.menu_items (id, category_id, name, description, price_paise, 
   ('de100000-0000-4000-8000-000000000018', 'de000000-0000-4000-8000-000000000006', 'Cold Coffee', 'Chilled coffee blended with milk and ice.', 18000, true, 2, '/menu/cold-coffee.svg',
     '[{"name":"Size","pick":"one","required":true,"options":[{"name":"Regular","price_paise":0},{"name":"Large","price_paise":4000}]},{"name":"Extras","pick":"any","required":false,"options":[{"name":"Ice cream scoop","price_paise":5000},{"name":"Extra shot","price_paise":4000}]}]'::jsonb),
   ('de100000-0000-4000-8000-000000000019', 'de000000-0000-4000-8000-000000000006', 'Chocolate Muffin', 'Soft muffin with chocolate chips.', 12000, true, 3, '/menu/chocolate-muffin.svg',
-    '[{"name":"Serve","pick":"one","required":true,"options":[{"name":"As is","price_paise":0},{"name":"Warmed","price_paise":0}]}]'::jsonb),
+    '[{"name":"How it''s served","pick":"one","required":true,"options":[{"name":"As is","price_paise":0},{"name":"Warmed","price_paise":0}]}]'::jsonb),
   ('de100000-0000-4000-8000-000000000020', 'de000000-0000-4000-8000-000000000006', 'Banana Walnut Bread', 'Moist banana loaf with walnuts. Eggless.', 14000, true, 4, '/menu/banana-bread.svg', '[]'::jsonb),
   ('de100000-0000-4000-8000-000000000021', 'de000000-0000-4000-8000-000000000006', 'Grilled Veg Sandwich', 'Grilled bread with vegetables, cheese and green chutney.', 15000, true, 5, '/menu/grilled-sandwich.svg',
     '[{"name":"Bread","pick":"one","required":true,"options":[{"name":"White","price_paise":0},{"name":"Multigrain","price_paise":2000}]}]'::jsonb)
@@ -92,6 +92,12 @@ on conflict (id) do nothing;
 update public.menu_items
 set choices = '[{"name":"Sugar","pick":"one","required":true,"options":[{"name":"Regular","price_paise":0},{"name":"Less sugar","price_paise":0},{"name":"No sugar","price_paise":0}]}]'::jsonb
 where id = 'de100000-0000-4000-8000-000000000016' and choices = '[]'::jsonb;
+
+-- The muffin's choice was first named "Serve", which read "Choose serve" on the menu. Renamed only if unchanged.
+update public.menu_items
+set choices = '[{"name":"How it''s served","pick":"one","required":true,"options":[{"name":"As is","price_paise":0},{"name":"Warmed","price_paise":0}]}]'::jsonb
+where id = 'de100000-0000-4000-8000-000000000019'
+  and choices = '[{"name":"Serve","pick":"one","required":true,"options":[{"name":"As is","price_paise":0},{"name":"Warmed","price_paise":0}]}]'::jsonb;
 
 -- Pickup point: guests order at the counter and collect (the code comes from the table default).
 insert into public.dining_tables (label, position, pickup) values

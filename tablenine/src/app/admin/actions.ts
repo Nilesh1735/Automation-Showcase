@@ -36,7 +36,14 @@ export async function signInAction(_state: FormState, form: FormData): Promise<F
   if (!pass.ok) return failed(limitMessage("sign_in", pass.scope, pass.retryAfterSeconds));
   const supabase = await staffClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return failed("That email and password don't match.");
+  if (error) {
+    // Wrong details come back as a 400. Anything else (Supabase down, a wrong key, no connection) isn't the
+    // person's fault, so say so and log the reason, never the email or password.
+    if (error.status === 400 || error.code === "invalid_credentials")
+      return failed("That email and password don't match.");
+    console.error(`TableNine: staff sign-in failed (status ${error.status ?? "none"}, ${error.code ?? error.name})`);
+    return failed("Sign-in isn't working right now. Please try again in a minute.");
+  }
   await pass.release();
   redirect("/admin/orders");
 }
