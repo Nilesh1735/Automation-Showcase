@@ -12,6 +12,8 @@ import {
   parseRupees,
   placeName
 } from "@/lib/core";
+import { siteUrl } from "@/lib/env";
+import { isFreshReset } from "@/lib/passwordReset";
 import { requireManager, requireOwner, requireStaff } from "@/lib/staff";
 import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
 import { limitMessage } from "@/lib/messages";
@@ -52,6 +54,56 @@ export async function signOutAction() {
   const supabase = await staffClient();
   await supabase.auth.signOut();
   redirect("/admin/login");
+}
+
+/**
+ * Emails a password reset link to the address typed. It answers the same whether or not that address has an account,
+ * so the page can't be used to find out who works here. Counted with sign-in tries, per network.
+ */
+export async function forgotPasswordAction(_state: FormState, form: FormData): Promise<FormState> {
+  const email = cleanText(form.get("email"), 200).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return failed("Enter a valid email address.");
+  const pass = await takeVisitorHit("sign_in");
+  if (!pass.ok) return failed(limitMessage("sign_in", pass.scope, pass.retryAfterSeconds));
+  const supabase = await staffClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${siteUrl()}/admin/reset/link` });
+  if (error) {
+    console.error(
+      `TableNine: password reset email failed (status ${error.status ?? "none"}, ${error.code ?? error.name})`
+    );
+    if (error.status === 429) return failed("Too many reset emails were sent just now. Please try again in an hour.");
+    return failed("We couldn't send the email. Please try again in a few minutes.");
+  }
+  return {
+    error: "",
+    done: "If that email is on the staff list, a reset link is on its way. Open it on this phone or computer."
+  };
+}
+
+/** Sets a new password without the current one, only in a session that a reset link opened in the last hour. */
+export async function setNewPasswordAction(_state: FormState, form: FormData): Promise<FormState> {
+  await requireStaff();
+  const password = String(form.get("password") ?? "");
+  const repeat = String(form.get("repeat") ?? "");
+  if (password.length < 10) return failed("Use at least 10 characters.");
+  if (password.length > 200) return failed("Use at most 200 characters.");
+  if (password !== repeat) return failed("The two passwords don't match.");
+  const supabase = await staffClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!isFreshReset(data?.claims?.amr, Math.floor(Date.now() / 1000)))
+    return failed("This reset link has expired. Ask for a new one from the sign-in page.");
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) {
+    console.error(
+      `TableNine: setting a new password failed (status ${error.status ?? "none"}, ${error.code ?? error.name})`
+    );
+    return failed(
+      error.code === "same_password"
+        ? "That's the password you already have. Choose a new one."
+        : "That password wasn't accepted. Try a longer one."
+    );
+  }
+  redirect("/admin/orders");
 }
 
 /** Needs the current password, checked with a throwaway sign-in whose session is ended straight away. */

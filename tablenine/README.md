@@ -24,6 +24,7 @@ QR ordering for restaurants and cafes. Each client gets its own copy of this app
    - Keep the Email provider on: staff sign in with email and password, and switching the provider off stops sign-in as well as sign-up.
    - Turn sign-ups off: Authentication, Sign In / Providers, "Allow new users to sign up" off. Diners never get accounts; staff are added by the owner (`scripts/add-staff.mjs` or the Team page).
    - Either way, an account someone makes for themselves can read nothing: every database policy needs a row in `staff`, which only the owner can add. Staff accounts are created by the owner only.
+   - Password reset: in URL Configuration, set the Site URL to `SITE_URL` and add `<SITE_URL>/admin/reset/link` to the Redirect URLs. Staff then use "Forgot password?" on the sign-in page. The link works in the browser that asked for it; to let it open anywhere (such as the Gmail app), change the "Reset password" email template's link to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery`. Supabase's built-in email only sends to the project team's own addresses, a few an hour, so set up SMTP (Authentication, Emails) before a restaurant's staff rely on it.
 6. Create the first owner account:
 
    ```bash
