@@ -1,8 +1,11 @@
 # TableNine
 
-QR table ordering for restaurants. Each restaurant gets its own copy of this app with its own Supabase project.
+QR ordering for restaurants and cafes. Each client gets its own copy of this app with its own Supabase project.
 
-- Diners scan the QR code on a table and order at `/t/<table code>`.
+- Guests scan the QR code on a table, or at a counter, and order at `/t/<table code>`.
+- A table marked as a pickup point (a counter) gets order numbers, "ready to collect" messages and higher per-code limits, for cafes and takeaway counters.
+- Menu items can have choices (size, milk, extras), typed by staff one group per line, like `Size: Regular, Large +40`. Each choice is checked on the server and its price added.
+- The tables print page prints a fold-over stand for each table or counter: the table number, the client logo (Settings, "Logo link") or name and the ordering QR on the front; "AgentNine Studio x" the client and a "Contact us on" QR to agentninestudio.com/contact on the back. A 3D preview of the stand shows on the print page and the showcase start page.
 - Staff sign in at `/admin` to see orders, and managers edit the menu, tables and settings.
 
 ## Setup
@@ -67,6 +70,6 @@ Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every
 ## Security follow-ups
 
 - Content-Security-Policy: set per request in `src/proxy.ts` (built by `src/lib/csp.ts`) with a fresh nonce for scripts. It allows Razorpay Checkout's script and frames and Supabase's live updates; test a real payment once Razorpay keys are added. `next.config.ts` adds HSTS, `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
-- Per-visitor limits for codes (3 a minute, 10 an hour), orders (4 a minute, 20 an hour) and staff sign-in (5 a minute, 20 an hour) are counted in the `visitor_hits` table through the `visitor_hit` function (`src/lib/ratelimit.ts`). Visitors are keyed by a keyed hash of their IP address; the address itself is not stored, and rows older than an hour are deleted.
+- Per-visitor limits are counted in the `visitor_hits` table through the `visitor_take` function (`src/lib/ratelimit.ts`). Codes and orders are counted per browser (a random `tn_browser` cookie: codes 3 a minute and 10 an hour, orders 4 and 20) and per network (an IPv4 address or IPv6 /64: codes 15 and 100, orders 20 and 150), so guests on one cafe Wi-Fi are counted one by one. Staff sign-in is per network (5 and 20). The limiter runs after the cheap checks, refused requests record nothing, and keys are keyed hashes; addresses are not stored and rows older than an hour are deleted.
 - `/staff-view` (showcase only, needs `TABLENINE_DEMO=1` and `TABLENINE_STAFF_VIEW=1`): a read-only staff portal with the live kitchen board, menu and table QR codes. Guests show by initial only; notes and phone numbers are never shown.
 - Abuse limits are counted in the database, not exact under heavy parallel load: 3 codes per number and 20 per table every 10 minutes, 200 codes an hour in total, and 8 orders per table every 10 minutes.

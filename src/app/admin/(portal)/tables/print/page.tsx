@@ -1,6 +1,11 @@
 import Link from "next/link";
 import QRCode from "qrcode";
 import { Suspense } from "react";
+import { loadStandBrand } from "@/components/qr-stand/standBrand";
+import { StandBack, StandFront } from "@/components/qr-stand/faces";
+import { contactQrSvg } from "@/components/qr-stand/qr";
+import { StandPreview } from "@/components/qr-stand/StandPreview";
+import { placeName } from "@/lib/core";
 import type { DiningTable } from "@/lib/data";
 import { siteUrl } from "@/lib/env";
 import { requireManager } from "@/lib/staff";
@@ -13,6 +18,7 @@ const printStyles = `
   header { display: none !important; }
   main { max-width: none !important; padding: 0 !important; }
   body, div { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 `;
 
@@ -30,64 +36,89 @@ export default function PrintPage() {
 async function PrintSheet() {
   await requireManager();
   const supabase = await staffClient();
-  const [tablesResult, settings] = await Promise.all([
-    supabase.from("dining_tables").select("id, label, code, active, position").eq("active", true).order("position"),
-    supabase.from("settings").select("restaurant_name").eq("id", true).maybeSingle()
+  const [tablesResult, brand, contactSvg] = await Promise.all([
+    supabase
+      .from("dining_tables")
+      .select("id, label, code, active, position, pickup")
+      .eq("active", true)
+      .order("position"),
+    loadStandBrand(supabase),
+    contactQrSvg()
   ]);
-  const restaurant = settings.data?.restaurant_name ?? "";
   const base = siteUrl();
-  const tables = await Promise.all(
+  const stands = await Promise.all(
     ((tablesResult.data ?? []) as DiningTable[]).map(async (table) => ({
-      table,
-      svg: await QRCode.toString(`${base}/t/${table.code}`, {
-        type: "svg",
-        margin: 1,
-        errorCorrectionLevel: "M"
-      })
+      id: table.id,
+      pickup: table.pickup,
+      placeLabel: placeName(table.label, table.pickup),
+      qrSvg: await QRCode.toString(`${base}/t/${table.code}`, { type: "svg", margin: 2, errorCorrectionLevel: "M" })
     }))
   );
+  const faces = (stand: (typeof stands)[number]) => ({
+    placeLabel: stand.placeLabel,
+    pickup: stand.pickup,
+    restaurant: brand.name,
+    logoUrl: brand.logoUrl,
+    qrSvg: stand.qrSvg,
+    contactSvg
+  });
+  const sheets: (typeof stands)[] = [];
+  for (let i = 0; i < stands.length; i += 2) sheets.push(stands.slice(i, i + 2));
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Print QR codes</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Print table stands</h1>
           <p className="mt-1 text-sm text-muted">
-            One card for each active table. In the print window, choose A4 paper.
+            One stand for each active table and pickup point. Choose A4 paper, print, then fold each strip along the
+            dashed line so the front and back face outwards.
           </p>
         </div>
         <div className="flex gap-2">
           <Link href="/admin/tables" className="btn btn-ghost">
             Back to tables
           </Link>
-          {tables.length > 0 && <PrintButton />}
+          {stands.length > 0 && <PrintButton />}
         </div>
       </div>
 
-      {tables.length === 0 ? (
+      {stands.length === 0 ? (
         <p className="card mt-5 p-6 text-center text-sm text-muted">
           No active tables to print. Add or reactivate a table first.
         </p>
       ) : (
-        <ul className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 print:mt-0 print:grid-cols-2 print:gap-[6mm]">
-          {tables.map(({ table, svg }) => (
-            <li
-              key={table.id}
-              className="flex break-inside-avoid flex-col items-center rounded-2xl border border-line bg-white p-5 text-center print:h-[132mm] print:justify-center print:rounded-none print:border-ink"
-            >
-              {restaurant && <p className="text-lg font-semibold">{restaurant}</p>}
-              <p className="mt-1 text-3xl font-bold tracking-tight">Table {table.label}</p>
-              <div
-                role="img"
-                aria-label={`QR code for table ${table.label}`}
-                className="mt-3 aspect-square w-full max-w-64 [&>svg]:size-full print:max-w-[70mm]"
-                // biome-ignore lint/security/noDangerouslySetInnerHtml: the SVG is generated on the server from our own table address
-                dangerouslySetInnerHTML={{ __html: svg }}
-              />
-              <p className="mt-3 text-base">Scan to see the menu and order</p>
-            </li>
-          ))}
-        </ul>
+        <>
+          <section aria-labelledby="stand-preview" className="mt-6 print:hidden">
+            <h2 id="stand-preview" className="mb-3 text-lg font-semibold tracking-tight">
+              How your stand looks
+            </h2>
+            <StandPreview {...faces(stands[0])} />
+          </section>
+          <h2 className="mt-8 text-lg font-semibold tracking-tight print:hidden">Cards to print</h2>
+          <div className="mt-3 flex flex-col gap-8 print:mt-0 print:block">
+            {sheets.map((sheet) => (
+              <ul
+                key={sheet[0].id}
+                className="grid grid-cols-1 gap-6 sm:grid-cols-2 print:flex print:h-[250mm] print:items-start print:justify-center print:gap-[6mm] print:break-inside-avoid print:break-after-page print:last:break-after-auto"
+              >
+                {sheet.map((stand) => (
+                  <li key={stand.id} className="print:w-[90mm] print:shrink-0">
+                    <p className="mb-2 text-sm font-semibold print:hidden">{stand.placeLabel}</p>
+                    <div className="grid grid-cols-2 gap-3 print:block">
+                      <div className="border border-line print:border-0 print:border-b print:border-dashed print:border-ink">
+                        <StandFront {...faces(stand)} />
+                      </div>
+                      <div className="relative border border-line print:rotate-180 print:border-0">
+                        <StandBack {...faces(stand)} />
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ))}
+          </div>
+        </>
       )}
     </>
   );

@@ -54,12 +54,12 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
     >
       <section className="card p-4 sm:p-5" aria-labelledby="s-restaurant">
         <h2 id="s-restaurant" className="text-lg font-semibold">
-          Restaurant
+          Your restaurant or cafe
         </h2>
         <div className="mt-4 space-y-4">
           <div>
             <label htmlFor="restaurant_name" className="label">
-              Restaurant name
+              Name
             </label>
             <input
               id="restaurant_name"
@@ -88,6 +88,25 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
               maxLength={200}
               defaultValue={settings.address}
             />
+          </div>
+          <div>
+            <label htmlFor="logo_url" className="label">
+              Logo link (optional)
+            </label>
+            <input
+              id="logo_url"
+              name="logo_url"
+              className="field"
+              type="url"
+              inputMode="url"
+              maxLength={500}
+              defaultValue={settings.logo_url ?? ""}
+              placeholder="https://"
+              aria-describedby="logo-hint"
+            />
+            <p id="logo-hint" className="mt-1 text-sm text-muted">
+              A square or wide logo on a light background works best.
+            </p>
           </div>
           <div>
             <label htmlFor="brand_color_hex" className="label">

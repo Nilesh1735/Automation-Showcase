@@ -13,7 +13,7 @@ export default function LoginPage({ searchParams }: PageProps<"/admin/login">) {
         <div className="card mt-6 p-6 shadow-sm">
           <h1 className="text-xl font-semibold tracking-tight">Staff sign-in</h1>
           <p className="mt-1 text-sm text-muted">
-            For the restaurant team. Diners order by scanning the QR code on their table.
+            For the restaurant or cafe team. Guests order by scanning the QR code on their table or at the counter.
           </p>
           <Suspense>
             <Reason searchParams={searchParams} />

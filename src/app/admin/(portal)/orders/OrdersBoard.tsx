@@ -3,7 +3,15 @@
 import { Bell, BellOff, ChevronDown, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VegMark } from "@/components/VegMark";
-import { formatPaise, nextStatus, type OrderStatus, orderLabel, statusNames } from "@/lib/core";
+import {
+  finishedName,
+  formatPaise,
+  nextStatus,
+  type OrderStatus,
+  orderLabel,
+  placeName,
+  statusNames
+} from "@/lib/core";
 import { orderColumns } from "@/lib/columns";
 import type { Order } from "@/lib/data";
 import { browserClient } from "@/lib/supabase/browser";
@@ -21,7 +29,7 @@ type Link = "connecting" | "live" | "down";
 const columns = [
   { status: "placed", empty: "No new orders." },
   { status: "preparing", empty: "Nothing in the kitchen." },
-  { status: "ready", empty: "Nothing waiting to be served." }
+  { status: "ready", empty: "Nothing waiting to go out." }
 ] as const;
 
 const actionLabel: Partial<Record<OrderStatus, string>> = {
@@ -105,7 +113,9 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
   }, []);
 
   const announce = useCallback((fresh: Order[]) => {
-    const labels = fresh.map((order) => `${orderLabel(order.number)} for ${order.table_label}`).join(", ");
+    const labels = fresh
+      .map((order) => `${orderLabel(order.number)} for ${placeName(order.table_label, order.pickup)}`)
+      .join(", ");
     setAnnouncement("");
     const say = window.setTimeout(() => {
       timeouts.current.delete(say);
@@ -455,18 +465,24 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
 
   return (
     <article
-      aria-label={`Order ${orderLabel(order.number)}, ${order.table_label}`}
+      aria-label={`Order ${orderLabel(order.number)}, ${placeName(order.table_label, order.pickup)}`}
       className={`card space-y-3 p-4 transition-shadow duration-500 ${flash ? "ring-2 ring-accent" : ""} ${order.status === "cancelled" ? "opacity-70" : ""}`}
     >
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-lg font-bold leading-tight">
-            {orderLabel(order.number)} <span className="font-semibold text-muted">Table {order.table_label}</span>
+            {orderLabel(order.number)}{" "}
+            <span className="font-semibold text-muted">{placeName(order.table_label, order.pickup)}</span>
           </p>
+          {order.pickup && <p className="text-sm font-semibold text-accent">Pickup at the counter</p>}
           {order.guest_name && <p className="truncate text-sm text-muted">{order.guest_name}</p>}
         </div>
         <p className="shrink-0 text-sm font-medium tabular-nums text-muted">
-          {closed ? statusNames[order.status] : `${minutes} min`}
+          {closed
+            ? order.status === "served"
+              ? finishedName(order.pickup)
+              : statusNames[order.status]
+            : `${minutes} min`}
         </p>
       </header>
 
@@ -474,14 +490,17 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
         {order.order_items.map((item) => (
           <li key={item.id} className="flex items-start gap-2 text-[15px]">
             <VegMark veg={item.veg} className="mt-1" />
-            <span className="min-w-0 flex-1 break-words">{item.name}</span>
+            <span className="min-w-0 flex-1 break-words">
+              {item.name}
+              {item.choices && <span className="block text-sm font-semibold text-ink/80">{item.choices}</span>}
+            </span>
             <span className="font-semibold tabular-nums">x {item.quantity}</span>
           </li>
         ))}
       </ul>
 
       {order.note && (
-        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950 ring-1 ring-amber-300">
+        <p className="overflow-hidden rounded-xl bg-amber-50 break-words px-3 py-2 text-sm font-medium text-amber-950 ring-1 ring-amber-300">
           <span className="font-bold">Note: </span>
           {order.note}
         </p>
@@ -523,7 +542,7 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
         <div className="flex flex-wrap gap-2">
           {next && (
             <button type="button" disabled={busy} onClick={() => onAdvance(order)} className="btn btn-primary flex-1">
-              {actionLabel[next]}
+              {next === "served" && order.pickup ? "Mark collected" : actionLabel[next]}
             </button>
           )}
           {counterUnpaid && (

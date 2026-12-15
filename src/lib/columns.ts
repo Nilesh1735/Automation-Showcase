@@ -1,5 +1,5 @@
 /** Column lists shared by server reads and the kitchen screen's browser refetch. */
 export const settingsColumns =
-  "restaurant_name, tagline, address, brand_color, accepting_orders, pay_at_counter, pay_online, tax_percent, tax_label, welcome_offer_enabled, welcome_offer, welcome_discount_percent";
+  "restaurant_name, tagline, address, brand_color, accepting_orders, pay_at_counter, pay_online, tax_percent, tax_label, welcome_offer_enabled, welcome_offer, welcome_discount_percent, logo_url";
 export const orderColumns =
-  "id, number, table_label, guest_name, note, offer_text, status, payment_method, payment_status, subtotal_paise, discount_paise, tax_paise, total_paise, created_at, order_items(id, name, veg, unit_price_paise, quantity)";
+  "id, number, table_label, pickup, guest_name, note, offer_text, status, payment_method, payment_status, subtotal_paise, discount_paise, tax_paise, total_paise, created_at, order_items(id, name, veg, unit_price_paise, quantity, choices)";
