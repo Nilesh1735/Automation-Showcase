@@ -7,10 +7,10 @@ import { phoneCheckAvailable } from "@/lib/diner";
 import { isDemo, razorpayKeys } from "@/lib/env";
 import { Ordering } from "./Ordering";
 
-export const metadata: Metadata = { title: "Order from your table" };
+export const metadata: Metadata = { title: "Order from your phone" };
 
 /**
- * The diner's page, opened from the QR code on a table. The table is checked before the page starts streaming, so
+ * The guest's page, opened from the QR code on a table or at a pickup point. The table is checked before the page starts streaming, so
  * an old or unknown code gets a real 404 status.
  */
 export default async function TablePage({ params }: PageProps<"/t/[code]">) {
@@ -32,6 +32,7 @@ async function TableMenu({ code, table }: { code: string; table: DiningTable }) 
       <Ordering
         tableCode={code}
         tableLabel={table.label}
+        pickup={table.pickup}
         settings={{ ...settings, pay_online: settings.pay_online && razorpayKeys() !== null }}
         categories={menu.categories}
         items={menu.items}

@@ -4,7 +4,7 @@ import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { startTransition, useActionState, useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
 import { DishImage } from "@/components/DishImage";
 import { VegMark } from "@/components/VegMark";
-import { formatPaise } from "@/lib/core";
+import { choicesToText, formatPaise } from "@/lib/core";
 import type { Category, MenuItem } from "@/lib/data";
 import {
   deleteCategoryAction,
@@ -76,8 +76,8 @@ export function MenuView({
           <p className="font-medium">No menu yet</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
             {manage
-              ? "Add a section first, like Starters or Mains. Then you can add dishes to it."
-              : "A manager needs to add sections and dishes before they show here."}
+              ? "Add a section first, like Starters, Mains or Coffee. Then you can add items to it."
+              : "A manager needs to add sections and items before they show here."}
           </p>
           {manage && (
             <button type="button" className="btn btn-ink mt-4" onClick={() => setDialog({ kind: "category" })}>
@@ -96,7 +96,7 @@ export function MenuView({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="relative flex-1">
           <label htmlFor="menu-search" className="label">
-            Search dishes
+            Search the menu
           </label>
           <Search className="pointer-events-none absolute bottom-3.5 left-3.5 size-4 text-muted" aria-hidden="true" />
           <input
@@ -105,7 +105,7 @@ export function MenuView({
             className="field pl-10"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Type a dish name"
+            placeholder="Type an item name"
             autoComplete="off"
           />
         </div>
@@ -124,7 +124,7 @@ export function MenuView({
               onClick={() => setDialog({ kind: "item" })}
             >
               <Plus className="size-4" aria-hidden="true" />
-              Add dish
+              Add item
             </button>
           </div>
         )}
@@ -135,7 +135,7 @@ export function MenuView({
       </p>
 
       {sections.length === 0 && (
-        <p className="card p-6 text-center text-sm text-muted">No dish matches &quot;{query.trim()}&quot;.</p>
+        <p className="card p-6 text-center text-sm text-muted">No item matches &quot;{query.trim()}&quot;.</p>
       )}
 
       {sections.map(({ category, items: dishes }) => (
@@ -170,14 +170,14 @@ export function MenuView({
           <ul className="card mt-2 divide-y divide-line">
             {dishes.length === 0 && (
               <li className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-muted">
-                No dishes in this section yet.
+                No items in this section yet.
                 {manage && (
                   <button
                     type="button"
                     className="btn btn-ghost btn-small min-h-11"
                     onClick={() => setDialog({ kind: "item", categoryId: category.id })}
                   >
-                    Add a dish
+                    Add an item
                   </button>
                 )}
               </li>
@@ -201,6 +201,11 @@ export function MenuView({
                         {formatPaise(item.price_paise)}
                         {!item.available && <span className="chip ml-2 align-middle">Sold out</span>}
                       </p>
+                      {item.choices.length > 0 && (
+                        <p className="mt-1 text-sm text-muted">
+                          Choices: {item.choices.map((group) => group.name).join(", ")}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -265,7 +270,7 @@ export function MenuView({
       {dialog?.kind === "delete-item" && (
         <ConfirmDialog
           title={`Delete ${dialog.item.name}?`}
-          confirmLabel="Delete dish"
+          confirmLabel="Delete item"
           onClose={close}
           onConfirm={async () => {
             const result = await deleteItemAction(dialog.item.id);
@@ -288,7 +293,7 @@ export function MenuView({
             return result;
           }}
         >
-          A section can only be deleted when it has no dishes. Move or delete its dishes first.
+          A section can only be deleted when it has no items. Move or delete its items first.
         </ConfirmDialog>
       )}
     </div>
@@ -374,7 +379,7 @@ function ItemDialog({
   onDone: (message: string) => void;
 }) {
   return (
-    <Dialog title={item ? `Edit ${item.name}` : "Add a dish"} onClose={onClose}>
+    <Dialog title={item ? `Edit ${item.name}` : "Add an item"} onClose={onClose}>
       <ItemForm item={item} categories={categories} categoryId={categoryId} onClose={onClose} onDone={onDone} />
     </Dialog>
   );
@@ -412,7 +417,7 @@ function ItemForm({
       <input type="hidden" name="id" value={item?.id ?? ""} />
       <div>
         <label htmlFor="item-name" className="label">
-          Dish name
+          Item name
         </label>
         <input id="item-name" name="name" className="field" defaultValue={item?.name ?? ""} maxLength={80} required />
       </div>
@@ -481,6 +486,30 @@ function ItemForm({
           A square photo works best. Paste a link that starts with https://.
         </p>
       </div>
+      <div>
+        <label htmlFor="item-choices" className="label">
+          Choices (optional)
+        </label>
+        <textarea
+          id="item-choices"
+          name="choices"
+          className="field min-h-24 py-2.5"
+          defaultValue={item ? choicesToText(item.choices) : ""}
+          maxLength={2500}
+          placeholder={"Size: Regular, Large +40\nMilk: Regular, Oat milk +50\nExtras (any): Extra shot +40"}
+          aria-describedby="item-choices-hint"
+        />
+        <div id="item-choices-hint" className="mt-1 space-y-1 text-sm text-muted">
+          <p>
+            One choice per line: its name, a colon, then the options separated by commas. Add +40 after an option that
+            costs ₹40 more. Guests must pick one option from each line.
+          </p>
+          <p>
+            Write (optional) after the name to let guests skip it: &quot;Sauce (optional): Mint, Tamarind&quot;. Write
+            (any) to let them pick as many as they like: &quot;Extras (any): Extra shot +40, Cheese +30&quot;.
+          </p>
+        </div>
+      </div>
       <fieldset>
         <legend className="label">Type</legend>
         <div className="flex gap-2">
@@ -501,7 +530,7 @@ function ItemForm({
           {state.error}
         </p>
       )}
-      <FormButtons pending={pending} onClose={onClose} label={item ? "Save dish" : "Add dish"} />
+      <FormButtons pending={pending} onClose={onClose} label={item ? "Save item" : "Add item"} />
     </form>
   );
 }

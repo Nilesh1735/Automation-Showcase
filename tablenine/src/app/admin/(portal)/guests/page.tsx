@@ -93,7 +93,7 @@ async function Guests({ searchParams }: { searchParams: Promise<{ show?: string 
         </h2>
         <p className="mt-1 text-sm text-muted">
           TableNine records the offer and the list of guests who said yes. It does not send messages. Download the list
-          and send the offer from your restaurant's own WhatsApp Business or SMS tool.
+          and send the offer from your own WhatsApp Business or SMS tool.
         </p>
         <OfferForm optedIn={optedCount} />
         <div className="mt-4 border-t border-line pt-4">

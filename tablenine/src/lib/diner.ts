@@ -4,7 +4,8 @@ import { hmacSha256Hex, randomCode, safeEqual } from "@/lib/crypto";
 import { checkOrderToken, getMenu, getSettings, getTableByCode } from "@/lib/data";
 import { hasOtpSecret, isDemo, otpMode, otpSecret, whatsappConfig } from "@/lib/env";
 import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
-import { visitorMayContinue } from "@/lib/ratelimit";
+import { limitMessage } from "@/lib/messages";
+import { takeVisitorHit } from "@/lib/ratelimit";
 import { serviceClient } from "@/lib/supabase/server";
 import { sendWhatsAppCode } from "@/lib/whatsapp";
 
@@ -15,6 +16,8 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const codeLifetimeMinutes = 10;
 const maxCodesPerWindow = 3;
 const maxCodesPerTable = 20;
+/** A cafe counter serves everyone who walks in, so a pickup point allows more than one table does. */
+const maxCodesPerPickupPoint = 60;
 const maxCodesPerHour = 200;
 const maxTries = 5;
 const proofLifetimeMs = 60 * 60 * 1000;
@@ -22,22 +25,29 @@ const orderWindowMinutes = 10;
 /** The sales demo shows its code on screen anyway, so a fixed one is easier to type during a walkthrough. */
 const demoCode = "123456";
 const maxOrdersPerTable = 8;
+const maxOrdersPerPickupPoint = 40;
 const payableStatuses = ["unpaid", "pending", "failed"] as const;
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 /** Which limit, if any, a new code breaks. Each count includes the new code itself. */
-export function codeLimitError(counts: { phone: number; table: number; site: number }): string | null {
-  if (counts.phone > maxCodesPerWindow) return "Too many codes for this number. Try again in a few minutes.";
-  if (counts.table > maxCodesPerTable) return "Lots of codes from this table just now. Please ask the staff.";
+export function codeLimitError(counts: { phone: number; table: number; site: number }, pickup = false): string | null {
+  if (counts.phone > maxCodesPerWindow)
+    return "Too many codes for this number. Please try again in a few minutes, or order without a number.";
+  if (counts.table > (pickup ? maxCodesPerPickupPoint : maxCodesPerTable))
+    return "Lots of codes from this QR code just now. Please ask the staff, or order without a number.";
   if (counts.site > maxCodesPerHour)
-    return "We're sending a lot of codes right now. Please try again in a few minutes.";
+    return "We're sending a lot of codes right now. Please try again later, or order without a number.";
   return null;
 }
 
 /** Whether a table has placed as many orders as it may in the current window. */
-export function tableOrderLimitReached(recentOrders: number) {
-  return recentOrders >= maxOrdersPerTable;
+export function tableOrderLimitReached(recentOrders: number, pickup = false) {
+  return recentOrders >= orderLimit(pickup);
+}
+
+function orderLimit(pickup: boolean) {
+  return pickup ? maxOrdersPerPickupPoint : maxOrdersPerTable;
 }
 
 /** Codes sent by WhatsApp. */
@@ -67,11 +77,16 @@ export async function requestCode(
   phoneInput: string
 ): Promise<Result<{ phone: string; demoCode?: string }>> {
   const table = await getTableByCode(tableCode);
-  if (!table) return { ok: false, error: "This table's QR code isn't active. Please ask the staff." };
+  if (!table) return { ok: false, error: "This QR code isn't active. Please ask the staff." };
   if (!phoneCheckAvailable()) return { ok: false, error: "The number check isn't set up yet." };
   const phone = normaliseIndianMobile(phoneInput);
   if (!phone) return { ok: false, error: "Enter a 10-digit Indian mobile number." };
-  if (!(await visitorMayContinue("code"))) return { ok: false, error: "Too many codes just now. Wait a minute." };
+  const pass = await takeVisitorHit("code");
+  if (!pass.ok) return { ok: false, error: limitMessage("code", pass.scope, pass.retryAfterSeconds) };
+  const refused = async (error: string) => {
+    await pass.release();
+    return { ok: false as const, error };
+  };
 
   const db = serviceClient();
   const byWhatsApp = sendsByWhatsApp();
@@ -86,7 +101,7 @@ export async function requestCode(
     })
     .select("id")
     .single();
-  if (error || !challenge) return { ok: false, error: "We couldn't send the code. Please try again." };
+  if (error || !challenge) return refused("We couldn't send the code. Please try again.");
 
   const counted = (result: { count: number | null; error: unknown }) =>
     result.error ? Number.POSITIVE_INFINITY : (result.count ?? 0);
@@ -97,10 +112,13 @@ export async function requestCode(
     recent(minutesAgo(codeLifetimeMinutes)).eq("table_id", table.id),
     recent(minutesAgo(60))
   ]);
-  const limitError = codeLimitError({ phone: counted(byPhone), table: counted(byTable), site: counted(bySite) });
+  const limitError = codeLimitError(
+    { phone: counted(byPhone), table: counted(byTable), site: counted(bySite) },
+    table.pickup
+  );
   if (limitError) {
     await db.from("otp_challenges").delete().eq("id", challenge.id);
-    return { ok: false, error: limitError };
+    return refused(limitError);
   }
 
   if (byWhatsApp) {
@@ -179,12 +197,10 @@ export type PlacedOrder = {
 };
 
 export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedOrder>> {
-  if (!(await visitorMayContinue("order")))
-    return { ok: false, error: "Lots of orders from this phone just now. Wait a minute, or ask the staff." };
   const [table, settings, menu] = await Promise.all([getTableByCode(input.tableCode), getSettings(), getMenu()]);
-  if (!table) return { ok: false, error: "This table's QR code isn't active. Please ask the staff." };
+  if (!table) return { ok: false, error: "This QR code isn't active. Please ask the staff." };
   if (!settings.accepting_orders)
-    return { ok: false, error: "The restaurant isn't taking orders right now. Please ask the staff." };
+    return { ok: false, error: `${settings.restaurant_name} isn't taking orders right now. Please ask the staff.` };
   if (input.payment === "counter" && !settings.pay_at_counter)
     return { ok: false, error: "Please pay online for this order." };
   if (input.payment === "online" && !settings.pay_online)
@@ -194,6 +210,12 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
   if (priced.unavailable.length > 0) {
     return { ok: false, error: `${priced.unavailable.join(", ")} just sold out. Please update your order.` };
   }
+  if (priced.changed.length > 0) {
+    return {
+      ok: false,
+      error: `The choices for ${priced.changed.join(", ")} have changed. Please remove it and add it again.`
+    };
+  }
   if (priced.lines.length === 0) return { ok: false, error: "Add something to your order first." };
 
   const db = serviceClient();
@@ -202,19 +224,22 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
     .select("id", { count: "exact", head: true })
     .eq("table_id", table.id)
     .gte("created_at", minutesAgo(orderWindowMinutes));
-  if (countError || tableOrderLimitReached(recentOrders ?? 0)) {
-    return { ok: false, error: "Lots of orders from this table just now. Please ask the staff." };
+  if (countError || tableOrderLimitReached(recentOrders ?? 0, table.pickup)) {
+    return { ok: false, error: "Lots of orders from this QR code just now. Please ask the staff." };
   }
+  const phone = input.guest ? normaliseIndianMobile(input.guest.phone) : null;
+  if (input.guest && (!phone || !phoneCheckAvailable() || !(await checkProof(phone, input.guest.proof)))) {
+    return { ok: false, error: "Please check your number again." };
+  }
+
+  const pass = await takeVisitorHit("order");
+  if (!pass.ok) return { ok: false, error: limitMessage("order", pass.scope, pass.retryAfterSeconds) };
 
   let guestId: string | null = null;
   let guestName = "";
   let offerText = "";
   let contact = "";
-  if (input.guest) {
-    const phone = normaliseIndianMobile(input.guest.phone);
-    if (!phone || !phoneCheckAvailable() || !(await checkProof(phone, input.guest.proof))) {
-      return { ok: false, error: "Please check your number again." };
-    }
+  if (input.guest && phone) {
     contact = phone;
     guestName = cleanText(input.guest.name, 60);
     const now = new Date().toISOString();
@@ -238,7 +263,10 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
       .upsert(values, { onConflict: "phone" })
       .select("id, name")
       .single();
-    if (error || !guest) return { ok: false, error: "We couldn't save your details. Please try again." };
+    if (error || !guest) {
+      await pass.release();
+      return { ok: false, error: "We couldn't save your details. Please try again." };
+    }
     guestId = guest.id;
     guestName = guest.name;
     if (settings.welcome_offer_enabled) {
@@ -260,6 +288,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
   ): Promise<Result<PlacedOrder>> => {
     if (orderId) await db.from("orders").delete().eq("id", orderId);
     if (offerText && guestId) await db.from("guests").update({ welcome_offer_used: false }).eq("id", guestId);
+    await pass.release();
     return { ok: false, error };
   };
 
@@ -271,6 +300,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
     .insert({
       table_id: table.id,
       table_label: table.label,
+      pickup: table.pickup,
       guest_id: guestId,
       guest_name: guestName,
       note: cleanText(input.note, 200),
@@ -292,8 +322,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
     .select("id", { count: "exact", head: true })
     .eq("table_id", table.id)
     .gte("created_at", minutesAgo(orderWindowMinutes));
-  if (recountError || (ordersNow ?? 0) > maxOrdersPerTable) {
-    return failed(order.id, "Lots of orders from this table just now. Please ask the staff.");
+  if (recountError || (ordersNow ?? 0) > orderLimit(table.pickup)) {
+    return failed(order.id, "Lots of orders from this QR code just now. Please ask the staff.");
   }
 
   const { error: itemsError } = await db

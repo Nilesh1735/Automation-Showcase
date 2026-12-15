@@ -3,7 +3,7 @@
 
 update public.settings
 set restaurant_name = 'TableNine Kitchen',
-    tagline = 'Order from your table',
+    tagline = 'Order from your phone',
     brand_color = '#D51520',
     tax_percent = 5,
     tax_label = 'GST',
@@ -71,3 +71,29 @@ from (values
   ('de100000-0000-4000-8000-000000000016'::uuid, '/menu/masala-chai.svg')
 ) as p (id, url)
 where m.id = p.id and m.image_url is null;
+
+-- Cafe section: coffee, bakes and a pickup counter (choices follow the shape checked by menu_choices_valid).
+insert into public.categories (id, name, position) values
+  ('de000000-0000-4000-8000-000000000006', 'Coffee and bakes', 6)
+on conflict (id) do nothing;
+
+insert into public.menu_items (id, category_id, name, description, price_paise, veg, position, image_url, choices) values
+  ('de100000-0000-4000-8000-000000000017', 'de000000-0000-4000-8000-000000000006', 'Cappuccino', 'Espresso with steamed milk and a thick layer of foam.', 16000, true, 1, '/menu/cappuccino.svg',
+    '[{"name":"Size","pick":"one","required":true,"options":[{"name":"Regular","price_paise":0},{"name":"Large","price_paise":4000}]},{"name":"Milk","pick":"one","required":true,"options":[{"name":"Regular","price_paise":0},{"name":"Oat milk","price_paise":5000}]},{"name":"Extras","pick":"any","required":false,"options":[{"name":"Extra shot","price_paise":4000},{"name":"Hazelnut syrup","price_paise":3000}]}]'::jsonb),
+  ('de100000-0000-4000-8000-000000000018', 'de000000-0000-4000-8000-000000000006', 'Cold Coffee', 'Chilled coffee blended with milk and ice.', 18000, true, 2, '/menu/cold-coffee.svg',
+    '[{"name":"Size","pick":"one","required":true,"options":[{"name":"Regular","price_paise":0},{"name":"Large","price_paise":4000}]},{"name":"Extras","pick":"any","required":false,"options":[{"name":"Ice cream scoop","price_paise":5000},{"name":"Extra shot","price_paise":4000}]}]'::jsonb),
+  ('de100000-0000-4000-8000-000000000019', 'de000000-0000-4000-8000-000000000006', 'Chocolate Muffin', 'Soft muffin with chocolate chips.', 12000, true, 3, '/menu/chocolate-muffin.svg',
+    '[{"name":"Serve","pick":"one","required":true,"options":[{"name":"As is","price_paise":0},{"name":"Warmed","price_paise":0}]}]'::jsonb),
+  ('de100000-0000-4000-8000-000000000020', 'de000000-0000-4000-8000-000000000006', 'Banana Walnut Bread', 'Moist banana loaf with walnuts. Eggless.', 14000, true, 4, '/menu/banana-bread.svg', '[]'::jsonb),
+  ('de100000-0000-4000-8000-000000000021', 'de000000-0000-4000-8000-000000000006', 'Grilled Veg Sandwich', 'Grilled bread with vegetables, cheese and green chutney.', 15000, true, 5, '/menu/grilled-sandwich.svg',
+    '[{"name":"Bread","pick":"one","required":true,"options":[{"name":"White","price_paise":0},{"name":"Multigrain","price_paise":2000}]}]'::jsonb)
+on conflict (id) do nothing;
+
+update public.menu_items
+set choices = '[{"name":"Sugar","pick":"one","required":true,"options":[{"name":"Regular","price_paise":0},{"name":"Less sugar","price_paise":0},{"name":"No sugar","price_paise":0}]}]'::jsonb
+where id = 'de100000-0000-4000-8000-000000000016' and choices = '[]'::jsonb;
+
+-- Pickup point: guests order at the counter and collect (the code comes from the table default).
+insert into public.dining_tables (label, position, pickup) values
+  ('Counter', 9, true)
+on conflict do nothing;

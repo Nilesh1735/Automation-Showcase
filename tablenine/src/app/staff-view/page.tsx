@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Logo } from "@/components/Logo";
-import { formatPaise, type OrderStatus, statusNames } from "@/lib/core";
+import { formatPaise, type OrderStatus, placeName, statusNames } from "@/lib/core";
 import { type DiningTable, getMenu, type Order, orderColumns } from "@/lib/data";
 import { staffViewPublic } from "@/lib/env";
 import { tableQrSvg } from "@/lib/qr";
@@ -50,7 +50,8 @@ export default async function StaffView({ searchParams }: PageProps<"/staff-view
             </div>
           </div>
           <p className="text-sm leading-relaxed text-muted">
-            What the restaurant&apos;s staff see, read-only. Staff sign in to move orders along and change the menu.
+            What the staff of a restaurant or cafe see, read-only. Staff sign in to move orders along and change the
+            menu.
           </p>
           <nav aria-label="Staff view" className="flex gap-1">
             {tabs.map(([id, label]) => (
@@ -107,7 +108,9 @@ async function OrdersBoard() {
         <h1 id="board" className="text-2xl font-semibold tracking-tight text-ink">
           Today&apos;s orders
         </h1>
-        <p className="text-sm text-muted">Updates every few seconds. Place an order from a table to see it arrive.</p>
+        <p className="text-sm text-muted">
+          Updates every few seconds. Place an order from a table or the counter to see it arrive.
+        </p>
       </div>
       {error ? (
         <p className="text-sm text-nonveg" role="alert">
@@ -145,7 +148,8 @@ function OrderCard({ order }: { order: Order }) {
     <article className="card flex flex-col gap-3 p-4">
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-lg font-semibold text-ink">
-          #{String(order.number).padStart(3, "0")} <span className="text-muted">Table {order.table_label}</span>
+          #{String(order.number).padStart(3, "0")}{" "}
+          <span className="text-muted">{placeName(order.table_label, order.pickup)}</span>
         </p>
         <time dateTime={order.created_at} className="text-sm text-muted">
           {timeFormat.format(new Date(order.created_at))}
@@ -153,9 +157,12 @@ function OrderCard({ order }: { order: Order }) {
       </div>
       <ul className="flex flex-col gap-1 text-[15px] text-ink">
         {order.order_items.map((item) => (
-          <li key={item.name} className="flex gap-2">
+          <li key={item.id} className="flex gap-2">
             <span className="font-semibold tabular-nums">{item.quantity}×</span>
-            <span>{item.name}</span>
+            <span>
+              {item.name}
+              {item.choices && <span className="block text-sm text-muted">{item.choices}</span>}
+            </span>
           </li>
         ))}
       </ul>
@@ -164,6 +171,7 @@ function OrderCard({ order }: { order: Order }) {
         <span className="chip">{payment(order)}</span>
         {order.offer_text && <span className="chip">First-visit offer</span>}
         {order.note && <span className="chip">Note for the kitchen</span>}
+        {order.pickup && <span className="chip">Pickup</span>}
         {initial && <span className="text-muted">Guest {initial}</span>}
       </div>
     </article>
@@ -193,6 +201,11 @@ async function MenuList() {
                       aria-label={item.veg ? "Veg" : "Non-veg"}
                     />
                     {item.name}
+                    {item.choices.length > 0 && (
+                      <span className="text-sm text-muted">
+                        ({item.choices.map((group) => group.name.toLowerCase()).join(", ")})
+                      </span>
+                    )}
                     {!item.available && <span className="chip">Sold out</span>}
                   </span>
                   <span className="font-semibold tabular-nums text-ink">{formatPaise(item.price_paise)}</span>
@@ -209,7 +222,7 @@ async function MenuList() {
 async function TableCodes() {
   const { data } = await serviceClient()
     .from("dining_tables")
-    .select("id, label, code, active, position")
+    .select("id, label, code, active, position, pickup")
     .eq("active", true)
     .order("position");
   const tables = await Promise.all(
@@ -220,9 +233,9 @@ async function TableCodes() {
     <section aria-labelledby="tables" className="flex flex-col gap-4">
       <div>
         <h1 id="tables" className="text-2xl font-semibold tracking-tight text-ink">
-          Tables and QR codes
+          Tables, counter and QR codes
         </h1>
-        <p className="mt-1 text-sm text-muted">Scan a code with your phone to order from that table.</p>
+        <p className="mt-1 text-sm text-muted">Scan a code with your phone to order from that table or the counter.</p>
       </div>
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {tables.map(({ table, svg }) => (
@@ -230,7 +243,7 @@ async function TableCodes() {
             <div
               className="w-full max-w-40"
               role="img"
-              aria-label={`QR code for table ${table.label}`}
+              aria-label={`QR code for ${placeName(table.label, table.pickup)}`}
               // biome-ignore lint/security/noDangerouslySetInnerHtml: the SVG is generated on the server from our own table address
               dangerouslySetInnerHTML={{ __html: svg }}
             />
@@ -238,7 +251,7 @@ async function TableCodes() {
               href={`/t/${table.code}`}
               className="text-[15px] font-semibold text-ink underline-offset-4 hover:underline"
             >
-              Table {table.label}
+              {placeName(table.label, table.pickup)}
             </Link>
           </li>
         ))}

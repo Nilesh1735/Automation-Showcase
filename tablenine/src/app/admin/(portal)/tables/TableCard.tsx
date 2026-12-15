@@ -3,6 +3,7 @@
 import { Check, Copy, Download } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState, useTransition } from "react";
+import { placeName } from "@/lib/core";
 import type { DiningTable } from "@/lib/data";
 import { newTableCodeAction, setTableActiveAction } from "../../actions";
 import { ConfirmDialog } from "../menu/ConfirmDialog";
@@ -45,21 +46,23 @@ export function TableCard({ table, url, svg }: { table: DiningTable; url: string
     });
   }
 
-  const fileName = `table-${table.label.replace(/[^\w-]+/g, "-")}.png`;
+  const name = placeName(table.label, table.pickup);
+  const fileName = `${table.pickup ? "pickup" : "table"}-${table.label.replace(/[^\w-]+/g, "-")}.png`;
 
   return (
     <article className="card p-4">
       <div className="flex gap-4">
         <div
           role="img"
-          aria-label={`QR code for table ${table.label}`}
+          aria-label={`QR code for ${name}`}
           className={`size-28 shrink-0 overflow-hidden rounded-lg border border-line bg-white sm:size-32 [&>svg]:size-full ${table.active ? "" : "opacity-40"}`}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: the SVG is generated on the server from our own table address
           dangerouslySetInnerHTML={{ __html: svg }}
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold">Table {table.label}</h2>
+            <h2 className="text-lg font-semibold">{name}</h2>
+            {table.pickup && <span className="chip">Pickup</span>}
             <span className="chip">{table.active ? "Active" : "Inactive"}</span>
           </div>
           <p className="mt-2 break-all text-xs text-muted">{url}</p>
@@ -98,13 +101,13 @@ export function TableCard({ table, url, svg }: { table: DiningTable; url: string
 
       {confirming && (
         <ConfirmDialog
-          title={`New QR code for table ${table.label}?`}
+          title={`New QR code for ${name}?`}
           confirmLabel="Make new QR code"
           onClose={() => setConfirming(false)}
           onConfirm={() => newTableCodeAction(table.id)}
         >
-          The QR code already printed for this table will stop working. You will need to print the new one and put it on
-          the table. Do this only if the old code was lost or copied.
+          The QR code already printed for {table.pickup ? "this counter" : "this table"} will stop working. You will
+          need to print the new one and put it in its place. Do this only if the old code was lost or copied.
         </ConfirmDialog>
       )}
     </article>

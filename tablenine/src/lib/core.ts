@@ -41,43 +41,194 @@ export function maskPhone(phone: string) {
   return `+91 ${digits.slice(0, 2)}•••••${digits.slice(7)}`;
 }
 
-export type CartLine = { itemId: string; quantity: number };
-export type PricedItem = { id: string; name: string; veg: boolean; price_paise: number; available: boolean };
+/** A choice on a dish, such as size or milk: pick one option, or any number of them, each adding to the price. */
+export type ChoiceGroup = {
+  name: string;
+  pick: "one" | "any";
+  required: boolean;
+  options: { name: string; price_paise: number }[];
+};
+export type CartChoice = { group: string; option: string };
+export type CartLine = { itemId: string; quantity: number; choices?: CartChoice[] };
+export type PricedItem = {
+  id: string;
+  name: string;
+  veg: boolean;
+  price_paise: number;
+  available: boolean;
+  choices?: unknown;
+};
 export type PricedLine = {
   menu_item_id: string;
   name: string;
   veg: boolean;
   unit_price_paise: number;
   quantity: number;
+  choices: string;
 };
 
 export const maxLineQuantity = 50;
 export const maxLines = 40;
+export const maxChoiceGroups = 6;
+export const maxChoiceOptions = 12;
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** A dish's choices as stored, read defensively: anything malformed is dropped rather than shown. */
+export function readChoices(value: unknown): ChoiceGroup[] {
+  if (!Array.isArray(value)) return [];
+  const groups: ChoiceGroup[] = [];
+  for (const raw of value.slice(0, maxChoiceGroups)) {
+    if (!raw || typeof raw !== "object") continue;
+    const group = raw as Record<string, unknown>;
+    const name = text(group.name).trim();
+    if (!name || !Array.isArray(group.options)) continue;
+    const options = group.options
+      .slice(0, maxChoiceOptions)
+      .map((option) => option as Record<string, unknown> | null)
+      .filter((option): option is Record<string, unknown> => Boolean(option && typeof option === "object"))
+      .map((option) => ({ name: text(option.name).trim(), price_paise: Number(option.price_paise) }))
+      .filter((option) => option.name && Number.isInteger(option.price_paise) && option.price_paise >= 0);
+    if (options.length === 0) continue;
+    groups.push({ name, pick: group.pick === "any" ? "any" : "one", required: group.required === true, options });
+  }
+  return groups;
+}
+
+/**
+ * Staff type choices one group per line: "Size: Regular, Large +40". A group is pick-one and required unless marked
+ * "(optional)" (pick one or none) or "(any)" (pick any number, or none). Prices are in rupees.
+ */
+export function parseChoicesText(input: string): { ok: true; value: ChoiceGroup[] } | { ok: false; error: string } {
+  const lines = input
+    .split(/\r?\n/)
+    .map((line) => cleanText(line, 400))
+    .filter(Boolean);
+  if (lines.length > maxChoiceGroups) return { ok: false, error: `Use at most ${maxChoiceGroups} lines of choices.` };
+  const groups: ChoiceGroup[] = [];
+  for (const [index, line] of lines.entries()) {
+    const where = `Choices line ${index + 1}`;
+    const colon = line.indexOf(":");
+    if (colon < 0) return { ok: false, error: `${where}: write it like "Size: Regular, Large +40".` };
+    const head = line.slice(0, colon).trim();
+    const marker = /\((any|optional)\)\s*$/i.exec(head)?.[1]?.toLowerCase();
+    const name = head.replace(/\((any|optional)\)\s*$/i, "").trim();
+    if (!name || name.length > 40) return { ok: false, error: `${where}: give the choice a name of up to 40 letters.` };
+    if (groups.some((group) => group.name.toLowerCase() === name.toLowerCase()))
+      return { ok: false, error: `${where}: "${name}" is already used.` };
+    const parts = line
+      .slice(colon + 1)
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length === 0 || parts.length > maxChoiceOptions)
+      return { ok: false, error: `${where}: list 1 to ${maxChoiceOptions} options, separated by commas.` };
+    const options: ChoiceGroup["options"] = [];
+    for (const part of parts) {
+      const priced = /^(.*?)\s*\+\s*₹?\s*([\d.,]+)$/.exec(part);
+      const optionName = (priced ? priced[1] : part)?.trim() ?? "";
+      const price = priced ? parseRupees(priced[2] ?? "") : 0;
+      if (!optionName || optionName.length > 40)
+        return { ok: false, error: `${where}: each option needs a name of up to 40 letters.` };
+      if (price === null || price > 1_000_000 || (!priced && /\+|-\s*₹?\s*\d/.test(part)))
+        return { ok: false, error: `${where}: write extra prices like "Large +40".` };
+      if (options.some((option) => option.name.toLowerCase() === optionName.toLowerCase()))
+        return { ok: false, error: `${where}: "${optionName}" is listed twice.` };
+      options.push({ name: optionName, price_paise: price });
+    }
+    groups.push({ name, pick: marker === "any" ? "any" : "one", required: !marker, options });
+  }
+  return { ok: true, value: groups };
+}
+
+/** The same choices back as the text staff edit. */
+export function choicesToText(groups: ChoiceGroup[]) {
+  return groups
+    .map((group) => {
+      const marker = group.pick === "any" ? " (any)" : group.required ? "" : " (optional)";
+      const options = group.options.map((option) =>
+        option.price_paise > 0 ? `${option.name} +${(option.price_paise / 100).toString()}` : option.name
+      );
+      return `${group.name}${marker}: ${options.join(", ")}`;
+    })
+    .join("\n");
+}
+
+export type ResolvedChoices = { extra: number; summary: string; key: string };
+
+/**
+ * Checks a guest's picks against a dish's choices: every pick must exist, a pick-one group takes at most one, and a
+ * required group at least one. Returns the price the picks add, the text the kitchen reads, and a key that is the
+ * same for the same picks in any order. Null when the picks don't fit the dish (for example after the menu changed).
+ */
+export function resolveChoices(groups: ChoiceGroup[], picks: CartChoice[] = []): ResolvedChoices | null {
+  const chosen = groups.map(() => new Set<number>());
+  for (const pick of picks) {
+    const groupIndex = groups.findIndex((group) => group.name === pick.group);
+    const group = groups[groupIndex];
+    const optionIndex = group ? group.options.findIndex((option) => option.name === pick.option) : -1;
+    if (!group || optionIndex < 0) return null;
+    chosen[groupIndex]?.add(optionIndex);
+  }
+  let extra = 0;
+  const names: string[] = [];
+  const key: string[] = [];
+  for (const [index, group] of groups.entries()) {
+    const picked = [...(chosen[index] ?? [])].sort((a, b) => a - b);
+    if (group.pick === "one" && picked.length > 1) return null;
+    if (group.required && picked.length === 0) return null;
+    for (const optionIndex of picked) {
+      const option = group.options[optionIndex];
+      if (!option) return null;
+      extra += option.price_paise;
+      names.push(option.name);
+      key.push(`${index}.${optionIndex}`);
+    }
+  }
+  return { extra, summary: names.join(", "), key: key.join(",") };
+}
+
+/** One line in a cart: a dish with the same picks always shares a line. */
+export function cartLineKey(itemId: string, resolved: ResolvedChoices | null) {
+  return resolved?.key ? `${itemId}~${resolved.key}` : itemId;
+}
 
 /**
  * Prices a cart from the menu as stored on the server, never from what the browser sends. Unknown or sold-out
- * dishes are reported so the diner can be told.
+ * dishes, and dishes whose choices no longer fit, are reported so the guest can be told.
  */
 export function priceCart(cart: CartLine[], menu: PricedItem[], taxPercent: number) {
   const byId = new Map(menu.map((item) => [item.id, item]));
-  const merged = new Map<string, number>();
+  const merged = new Map<string, PricedLine>();
+  const unavailable: string[] = [];
+  const changed: string[] = [];
   for (const line of cart.slice(0, maxLines)) {
     const quantity = Math.floor(Number(line.quantity));
     if (!Number.isFinite(quantity) || quantity < 1) continue;
-    merged.set(line.itemId, Math.min(maxLineQuantity, (merged.get(line.itemId) ?? 0) + quantity));
-  }
-  const lines: PricedLine[] = [];
-  const unavailable: string[] = [];
-  for (const [itemId, quantity] of merged) {
-    const item = byId.get(itemId);
+    const item = byId.get(line.itemId);
     if (!item?.available) {
-      unavailable.push(item?.name ?? "A dish");
+      if (!unavailable.includes(item?.name ?? "An item")) unavailable.push(item?.name ?? "An item");
       continue;
     }
-    lines.push({ menu_item_id: item.id, name: item.name, veg: item.veg, unit_price_paise: item.price_paise, quantity });
+    const resolved = resolveChoices(readChoices(item.choices), line.choices);
+    if (!resolved) {
+      if (!changed.includes(item.name)) changed.push(item.name);
+      continue;
+    }
+    const key = cartLineKey(item.id, resolved);
+    const before = merged.get(key);
+    merged.set(key, {
+      menu_item_id: item.id,
+      name: item.name,
+      veg: item.veg,
+      unit_price_paise: item.price_paise + resolved.extra,
+      quantity: Math.min(maxLineQuantity, (before?.quantity ?? 0) + quantity),
+      choices: resolved.summary
+    });
   }
+  const lines = [...merged.values()];
   const subtotal = lines.reduce((sum, line) => sum + line.unit_price_paise * line.quantity, 0);
-  return { lines, unavailable, subtotal, ...orderTotals(subtotal, taxPercent, 0) };
+  return { lines, unavailable, changed, subtotal, ...orderTotals(subtotal, taxPercent, 0) };
 }
 
 /** A discount comes off the items first, and tax is worked out on what is left, as GST is in India. */
@@ -108,6 +259,18 @@ export const dinerStatus: Record<OrderStatus, string> = {
   cancelled: "This order was cancelled. Please ask the staff."
 };
 
+/** The same for an order placed at a pickup point, which the guest collects from the counter. */
+export const pickupStatus: Record<OrderStatus, string> = {
+  ...dinerStatus,
+  ready: "Your order is ready. Please collect it at the counter.",
+  served: "Collected. Enjoy!"
+};
+
+/** What staff call the last step: served at a table, or collected from a pickup point. */
+export function finishedName(pickup: boolean) {
+  return pickup ? "Collected" : statusNames.served;
+}
+
 /** The kitchen's next step for an order, or null when it's finished. */
 export function nextStatus(status: OrderStatus): OrderStatus | null {
   const flow: OrderStatus[] = ["placed", "preparing", "ready", "served"];
@@ -115,33 +278,71 @@ export function nextStatus(status: OrderStatus): OrderStatus | null {
   return index >= 0 && index < flow.length - 1 ? (flow[index + 1] ?? null) : null;
 }
 
+/** Where an order goes: "Table 4", or a pickup point by its own name. */
+export function placeName(label: string, pickup: boolean) {
+  return pickup ? label : `Table ${label}`;
+}
+
 export function orderLabel(number: number) {
   return `#${String(number).padStart(3, "0")}`;
 }
 
-/** Blank-looking letters that aren't format characters but render as nothing (Hangul and Braille fillers). */
-const blankFillers = new Set([0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0x034f]);
-const formatCharacter = /\p{Cf}/u;
+/** The Braille blank renders as nothing but isn't marked ignorable, so it is listed by hand. */
+const blankFillers = new Set([0x2800]);
+const hiddenCharacter = /[\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
+const keptJoiners = new Set([0x200c, 0x200d, 0xfe0f]);
+const combiningMark = /\p{M}/u;
+const visibleCharacter = /[\p{L}\p{N}\p{P}\p{S}]/u;
+/** Enough for Indian scripts and emoji keycaps; more only stacks marks over the lines above and below. */
+const maxMarksPerLetter = 3;
 
 /**
- * Control characters and invisible format marks (text-direction overrides, zero-width spaces, soft hyphens, tag
- * characters) that can reverse, hide or blank out a note on the kitchen board. The zero-width joiners that emoji
- * and Indian scripts need are kept.
+ * Control characters, unpaired surrogates and invisible marks (text-direction overrides, zero-width spaces, soft
+ * hyphens, tag characters, variation selectors, Hangul fillers) that can reverse, hide or blank out text on the
+ * kitchen board. The joiners and emoji selector that Indian scripts and emoji need are kept.
  */
 function isHiddenCharacter(character: string) {
   const code = character.codePointAt(0) ?? 0;
   if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || blankFillers.has(code)) return true;
-  return formatCharacter.test(character) && code !== 0x200c && code !== 0x200d;
+  return hiddenCharacter.test(character) && !keptJoiners.has(code);
 }
 
-/** Trims and shortens text typed by a visitor, without control or text-direction characters. */
+const graphemes =
+  typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("en", { granularity: "grapheme" }) : null;
+
+/**
+ * Trims text typed by a visitor and shortens it to `max` code points (what the database counts) without splitting
+ * an emoji or a letter from its marks. Drops hidden characters, marks with no letter under them and marks stacked
+ * past a few; text with nothing visible left becomes empty.
+ */
 export function cleanText(value: unknown, max: number) {
   const spaced = String(value ?? "").replace(/\s+/g, " ");
-  return Array.from(spaced)
-    .filter((character) => !isHiddenCharacter(character))
-    .join("")
-    .trim()
-    .slice(0, max);
+  const kept: string[] = [];
+  let marks = 0;
+  let hasBase = false;
+  for (const character of spaced) {
+    if (isHiddenCharacter(character)) continue;
+    const code = character.codePointAt(0) ?? 0;
+    if (combiningMark.test(character)) {
+      if (!hasBase || marks >= maxMarksPerLetter) continue;
+      marks += 1;
+    } else if (!keptJoiners.has(code)) {
+      marks = 0;
+      hasBase = character !== " ";
+    }
+    kept.push(character);
+  }
+  const text = kept.join("").trim();
+  if (!visibleCharacter.test(text)) return "";
+  const pieces = graphemes ? Array.from(graphemes.segment(text), (piece) => piece.segment) : Array.from(text);
+  let length = 0;
+  let cut = "";
+  for (const piece of pieces) {
+    length += Array.from(piece).length;
+    if (length > max) break;
+    cut += piece;
+  }
+  return cut.trimEnd();
 }
 
 /**

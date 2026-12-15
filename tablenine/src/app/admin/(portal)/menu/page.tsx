@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { readChoices } from "@/lib/core";
 import { canManage, requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 import type { Category, MenuItem } from "@/lib/data";
@@ -22,7 +23,7 @@ async function MenuContent() {
     supabase.from("categories").select("id, name, position").order("position"),
     supabase
       .from("menu_items")
-      .select("id, category_id, name, description, price_paise, veg, available, position, image_url")
+      .select("id, category_id, name, description, price_paise, veg, available, position, image_url, choices")
       .order("position")
   ]);
   if (categories.error || items.error) {
@@ -35,7 +36,7 @@ async function MenuContent() {
   return (
     <MenuView
       categories={(categories.data ?? []) as Category[]}
-      items={(items.data ?? []) as MenuItem[]}
+      items={(items.data ?? []).map((item): MenuItem => ({ ...item, choices: readChoices(item.choices) }))}
       manage={canManage(staff.role)}
     />
   );

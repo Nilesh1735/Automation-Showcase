@@ -7,6 +7,7 @@ export function LoginForm() {
   const [state, action, pending] = useActionState(signInAction, { error: "" });
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
