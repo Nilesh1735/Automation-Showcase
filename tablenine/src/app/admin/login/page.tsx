@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { Logo } from "@/components/Logo";
 import { LoginForm } from "./LoginForm";
@@ -19,6 +20,14 @@ export default function LoginPage({ searchParams }: PageProps<"/admin/login">) {
             <Reason searchParams={searchParams} />
           </Suspense>
           <LoginForm />
+          <p className="mt-2 text-center text-sm">
+            <Link
+              href="/admin/forgot"
+              className="inline-flex min-h-11 items-center text-muted underline hover:text-ink"
+            >
+              Forgot password?
+            </Link>
+          </p>
         </div>
       </div>
     </main>

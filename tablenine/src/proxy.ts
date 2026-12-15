@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { contentSecurityPolicy } from "@/lib/csp";
+import { isPublicAdminPath } from "@/lib/passwordReset";
 
 const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -61,7 +62,7 @@ export async function proxy(request: NextRequest) {
   });
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims?.sub);
-  if (!signedIn && path !== "/admin/login") {
+  if (!signedIn && !isPublicAdminPath(path)) {
     const login = request.nextUrl.clone();
     login.pathname = "/admin/login";
     login.search = "";
