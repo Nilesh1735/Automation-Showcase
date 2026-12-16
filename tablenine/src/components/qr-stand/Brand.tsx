@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 const sizes = {
   lg: { img: "max-h-[15cqw] max-w-[62cqw]", text: "text-[8.5cqw] max-w-[70cqw]" },
-  sm: { img: "max-h-[10cqw] max-w-[44cqw]", text: "text-[6cqw] max-w-[44cqw]" }
+  sm: { img: "max-h-[10cqw] max-w-[44cqw]", text: "text-[6cqw] max-w-[44cqw]" },
+  xs: { img: "max-h-[4.6cqw] max-w-[24cqw]", text: "text-[3.4cqw] max-w-[30cqw]" }
 };
 
 /** The client's logo, or their name as a strong wordmark when there is no logo or it will not load. */

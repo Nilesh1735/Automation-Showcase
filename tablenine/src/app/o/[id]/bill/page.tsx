@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { choiceLines, formatPaise, orderLabel, placeName } from "@/lib/core";
 import { getOrderForDiner, getSettings } from "@/lib/data";
 import { dinerMessage } from "@/lib/messages";
-import { billDateTime, billLines, billPaymentText } from "@/lib/payments";
+import { billDateTime, billLines, billPaymentText, gstSplit } from "@/lib/payments";
 import { PrintButton } from "./PrintButton";
 
 export const metadata: Metadata = { title: "Your bill" };
@@ -16,6 +16,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/o/[
   const [order, settings] = await Promise.all([getOrderForDiner(id, token), getSettings()]);
   if (!order) notFound();
   const bill = billLines(order);
+  const gst = gstSplit(bill.tax, settings.tax_percent, settings.tax_label);
   const title = settings.gstin ? "Tax invoice" : "Bill";
 
   return (
@@ -91,11 +92,24 @@ export default async function BillPage({ params, searchParams }: PageProps<"/o/[
               <dd>−{formatPaise(bill.discount)}</dd>
             </div>
           )}
-          {bill.tax > 0 && (
-            <div className="flex justify-between">
-              <dt>{settings.tax_label}</dt>
-              <dd>{formatPaise(bill.tax)}</dd>
-            </div>
+          {gst ? (
+            <>
+              <div className="flex justify-between">
+                <dt>CGST ({gst.rate})</dt>
+                <dd>{formatPaise(gst.cgst)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt>SGST ({gst.rate})</dt>
+                <dd>{formatPaise(gst.sgst)}</dd>
+              </div>
+            </>
+          ) : (
+            bill.tax > 0 && (
+              <div className="flex justify-between">
+                <dt>{settings.tax_label}</dt>
+                <dd>{formatPaise(bill.tax)}</dd>
+              </div>
+            )
           )}
           <div className="flex justify-between border-t border-line pt-2 text-base font-semibold">
             <dt>Total</dt>

@@ -207,6 +207,19 @@ export function billLines(order: {
   };
 }
 
+/**
+ * GST on a restaurant bill is shown as equal CGST and SGST halves (the guest eats where the restaurant is, so the
+ * supply is always within the state). An odd paisa goes to CGST so the two always add up to the tax charged. Null
+ * when the tax isn't GST (a client abroad, say), which keeps one tax line.
+ */
+export function gstSplit(taxPaise: number, taxPercent: number | string, taxLabel: string) {
+  if (taxPaise <= 0 || taxLabel.trim().toUpperCase() !== "GST") return null;
+  const half = Number((Number(taxPercent) / 2).toFixed(3));
+  if (!Number.isFinite(half) || half <= 0) return null;
+  const sgst = Math.floor(taxPaise / 2);
+  return { rate: `${half}%`, cgst: taxPaise - sgst, sgst };
+}
+
 /** The payment line on the guest's bill. */
 export function billPaymentText(method: PaymentMethod, status: PaymentStatus) {
   if (status === "paid") return paidByText(method);

@@ -6,6 +6,7 @@ import {
   billPaymentText,
   billSummaryText,
   billTemplateValues,
+  gstSplit,
   guestView,
   isGstin,
   isUpiId,
@@ -296,5 +297,18 @@ describe("WhatsApp bill text", () => {
       "₹450.50",
       billUrl
     ]);
+  });
+});
+
+describe("gstSplit", () => {
+  it("splits GST into equal CGST and SGST that add up to the tax", () => {
+    expect(gstSplit(1450, "5.00", "GST")).toEqual({ rate: "2.5%", cgst: 725, sgst: 725 });
+    expect(gstSplit(795, 5, "gst")).toEqual({ rate: "2.5%", cgst: 398, sgst: 397 });
+    expect(gstSplit(1800, 18, "GST")).toEqual({ rate: "9%", cgst: 900, sgst: 900 });
+  });
+
+  it("keeps one line for other taxes or no tax", () => {
+    expect(gstSplit(500, 5, "VAT")).toBeNull();
+    expect(gstSplit(0, 5, "GST")).toBeNull();
   });
 });
