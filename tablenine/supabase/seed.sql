@@ -2,7 +2,7 @@
 -- Safe to run more than once: rows with the same fixed ids are skipped.
 
 update public.settings
-set restaurant_name = 'TableNine Kitchen',
+set restaurant_name = 'Client Name',
     tagline = 'Order from your phone',
     brand_color = '#D51520',
     tax_percent = 5,

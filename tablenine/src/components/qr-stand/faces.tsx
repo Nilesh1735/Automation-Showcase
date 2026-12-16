@@ -42,7 +42,11 @@ function Qr({ svg, label, size }: { svg: string; label: string; size: string }) 
   );
 }
 
-export function StandFront({ placeLabel, pickup, restaurant, logoUrl, qrSvg }: StandFaceProps) {
+/**
+ * Both sides of the stand are the same, so guests on either side of the table can order: the table, the client's
+ * brand and the order QR, with "AgentNine Studio x client" and our small contact QR along the bottom.
+ */
+function StandFace({ placeLabel, pickup, restaurant, logoUrl, qrSvg, contactSvg }: StandFaceProps) {
   return (
     <Panel>
       <div className="flex flex-col items-center gap-[1.5cqw]">
@@ -53,34 +57,36 @@ export function StandFront({ placeLabel, pickup, restaurant, logoUrl, qrSvg }: S
         </p>
         {pickup && <p className="text-[4.2cqw] leading-tight text-muted">Order here, collect at the counter</p>}
       </div>
-      <div className="flex min-h-[15cqw] items-center justify-center">
+      <div className="flex min-h-[13cqw] items-center justify-center">
         <Brand key={logoUrl ?? ""} name={restaurant} logoUrl={logoUrl} size="lg" />
       </div>
-      <Qr svg={qrSvg} label={`QR code to order at ${placeLabel}`} size="size-[56cqw]" />
-      <p className="text-[4.6cqw] leading-tight font-semibold">Scan to see the menu and order</p>
+      <div className="flex flex-col items-center gap-[2.5cqw]">
+        <Qr svg={qrSvg} label={`QR code to order at ${placeLabel}`} size="size-[50cqw]" />
+        <p className="text-[4.6cqw] leading-tight font-semibold">Scan to see the menu and order</p>
+      </div>
+      <div className="flex w-full items-center gap-[3cqw] border-t-[0.3cqw] border-line pt-[3cqw] text-left">
+        <div className="min-w-0 flex-1 space-y-[1.4cqw]">
+          <div className="flex flex-wrap items-center gap-x-[1.4cqw] gap-y-[0.8cqw]">
+            {/* biome-ignore lint/performance/noImgElement: a fixed local SVG, sized in container units */}
+            <img src="/brand/agentnine-studio-mark.svg" alt="" className="block size-[4.6cqw]" />
+            <span className="text-[3.4cqw] leading-none font-bold tracking-tight">AgentNine Studio</span>
+            <span className="text-[3cqw] leading-none text-muted" aria-hidden>
+              x
+            </span>
+            <Brand key={`xs${logoUrl ?? ""}`} name={restaurant} logoUrl={logoUrl} size="xs" />
+          </div>
+          <p className="text-[3cqw] leading-tight text-muted">Contact us on agentninestudio.com/contact</p>
+        </div>
+        <Qr svg={contactSvg} label="QR code to open agentninestudio.com/contact" size="size-[17cqw]" />
+      </div>
     </Panel>
   );
 }
 
-export function StandBack({ restaurant, logoUrl, contactSvg }: StandFaceProps) {
-  return (
-    <Panel>
-      <div className="flex flex-col items-center gap-[3cqw]">
-        <div className="flex items-center gap-[2.2cqw]">
-          {/* biome-ignore lint/performance/noImgElement: a fixed local SVG, sized in container units */}
-          <img src="/brand/agentnine-studio-mark.svg" alt="" className="block size-[11cqw]" />
-          <span className="text-[5.2cqw] leading-none font-bold tracking-tight">AgentNine Studio</span>
-        </div>
-        <span className="text-[4.4cqw] leading-none text-muted" aria-hidden>
-          x
-        </span>
-        <Brand key={logoUrl ?? ""} name={restaurant} logoUrl={logoUrl} size="sm" />
-      </div>
-      <div className="flex flex-col items-center gap-[3cqw]">
-        <p className="text-[5.6cqw] leading-none font-bold tracking-tight">Contact us on</p>
-        <Qr svg={contactSvg} label="QR code to open agentninestudio.com/contact" size="size-[38cqw]" />
-        <p className="text-[4.2cqw] leading-none font-semibold">agentninestudio.com/contact</p>
-      </div>
-    </Panel>
-  );
+export function StandFront(props: StandFaceProps) {
+  return <StandFace {...props} />;
+}
+
+export function StandBack(props: StandFaceProps) {
+  return <StandFace {...props} />;
 }

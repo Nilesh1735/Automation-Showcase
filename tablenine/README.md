@@ -5,7 +5,7 @@ QR ordering for restaurants and cafes. Each client gets its own copy of this app
 - Guests scan the QR code on a table, or at a counter, and order at `/t/<table code>`.
 - A table marked as a pickup point (a counter) gets order numbers, "ready to collect" messages and higher per-code limits, for cafes and takeaway counters.
 - Menu items can have choices (size, milk, extras), typed by staff one group per line, like `Size: Regular, Large +40`. Each choice is checked on the server and its price added.
-- The tables print page prints a fold-over stand for each table or counter: the table number, the client logo (Settings, "Logo link") or name and the ordering QR on the front; "AgentNine Studio x" the client and a "Contact us on" QR to agentninestudio.com/contact on the back. A 3D preview of the stand shows on the print page and the showcase start page.
+- The tables print page prints a fold-over stand for each table or counter: both sides show the table number, the client logo (Settings, "Logo link") or name and the ordering QR, so guests on either side of the table can order, with "AgentNine Studio x" the client and a small QR to agentninestudio.com/contact along the bottom. A 3D preview of the stand shows on the print page and the showcase start page.
 - Staff sign in at `/admin` to see orders, and managers edit the menu, tables and settings.
 
 ## Setup
