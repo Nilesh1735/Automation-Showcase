@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 async function headersFor(frameAncestors?: string, source = "/:path*") {
@@ -55,5 +56,45 @@ describe("security headers", () => {
     vi.resetModules();
     const { default: nextConfig } = await import("../next.config");
     expect(nextConfig.poweredByHeader).toBe(false);
+  });
+
+  it("cap server action bodies well under the 1 MB default", async () => {
+    vi.resetModules();
+    const { default: nextConfig } = await import("../next.config");
+    expect(nextConfig.experimental?.serverActions?.bodySizeLimit).toBe("64kb");
+  });
+});
+
+describe("public/_headers", () => {
+  const rules = new Map<string, Record<string, string>>();
+  let current = "";
+  for (const line of readFileSync(new URL("../public/_headers", import.meta.url), "utf8").split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    if (!/^\s/.test(line)) {
+      current = line.trim();
+      rules.set(current, {});
+    } else {
+      const [key = "", ...value] = line.trim().split(":");
+      (rules.get(current) ?? {})[key.trim()] = value.join(":").trim();
+    }
+  }
+
+  it("caches build files for a year, as they are named by their content", () => {
+    expect(rules.get("/_next/static/*")?.["Cache-Control"]).toBe("public, max-age=31536000, immutable");
+  });
+
+  it("gives every static folder the security headers the Worker gives pages", async () => {
+    const pages = await headersFor(undefined);
+    for (const [path, headers] of rules) {
+      for (const key of ["Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy"]) {
+        expect(headers[key], `${path} ${key}`).toBe(pages[key]);
+      }
+    }
+    for (const path of ["/menu/*", "/brand/*", "/favicon.ico"])
+      expect(rules.get(path)?.["X-Frame-Options"]).toBe("DENY");
+  });
+
+  it("never names a page path, so pages keep the proxy's headers", () => {
+    for (const path of rules.keys()) expect(path).toMatch(/^\/(_next\/static|menu|brand)\/\*$|^\/favicon\.ico$/);
   });
 });

@@ -15,42 +15,58 @@ const { capturedPaymentEffect, capturedPaymentMatches, codeLimitError, tableOrde
 );
 
 describe("codeLimitError", () => {
+  const paid = { paid: true, dailyLimit: 300 };
+
   it("allows codes up to each limit, counting the new one", () => {
-    expect(codeLimitError({ phone: 3, table: 20, site: 200 })).toBeNull();
+    expect(codeLimitError({ phone: 3, table: 30 })).toBeNull();
+    expect(codeLimitError({ phone: 3, phoneMinute: 1, phoneDay: 6, table: 30, site: 300 }, paid)).toBeNull();
   });
 
   it("names the limit that was passed", () => {
-    expect(codeLimitError({ phone: 4, table: 1, site: 1 })).toMatch(/this number/);
-    expect(codeLimitError({ phone: 1, table: 21, site: 1 })).toMatch(/this QR code/);
-    expect(codeLimitError({ phone: 1, table: 1, site: 201 })).toMatch(/a lot of codes/);
+    expect(codeLimitError({ phone: 4, table: 1 })).toMatch(/this number/);
+    expect(codeLimitError({ phone: 1, table: 31 })).toMatch(/this QR code/);
+    expect(codeLimitError({ phone: 1, table: 1, site: 301 }, paid)).toMatch(/a lot of codes/);
+  });
+
+  it("never lets the site-wide count block guests when no paid message is sent", () => {
+    expect(codeLimitError({ phone: 1, table: 1, site: 1_000_000 })).toBeNull();
+    expect(codeLimitError({ phone: 1, table: 1, site: 1_000_000 }, { paid: false, dailyLimit: 300 })).toBeNull();
+  });
+
+  it("sends one WhatsApp code a minute and six a day to one number", () => {
+    expect(codeLimitError({ phone: 2, phoneMinute: 2, phoneDay: 2, table: 1, site: 1 }, paid)).toMatch(/just sent/);
+    expect(codeLimitError({ phone: 1, phoneMinute: 1, phoneDay: 7, table: 1, site: 1 }, paid)).toMatch(/today/);
+    expect(codeLimitError({ phone: 2, phoneMinute: 2, phoneDay: 7, table: 1 })).toBeNull();
   });
 
   it("lets a pickup point send more codes than a table", () => {
-    expect(codeLimitError({ phone: 1, table: 60, site: 1 }, true)).toBeNull();
-    expect(codeLimitError({ phone: 1, table: 61, site: 1 }, true)).toMatch(/this QR code/);
+    expect(codeLimitError({ phone: 1, table: 150 }, { pickup: true })).toBeNull();
+    expect(codeLimitError({ phone: 1, table: 151 }, { pickup: true })).toMatch(/this QR code/);
   });
 
-  it("reminds the guest the number is optional, and never promises a one-minute wait", () => {
-    for (const counts of [
-      { phone: 4, table: 1, site: 1 },
-      { phone: 1, table: 21, site: 1 },
-      { phone: 1, table: 1, site: 201 }
-    ]) {
-      const message = codeLimitError(counts) ?? "";
+  it("reminds the guest the number is optional, and never promises a one-minute wait for a shared limit", () => {
+    for (const [counts, options] of [
+      [{ phone: 4, table: 1 }, {}],
+      [{ phone: 1, table: 31 }, {}],
+      [{ phone: 1, table: 1, site: 301 }, paid],
+      [{ phone: 1, phoneDay: 7, table: 1 }, paid]
+    ] as const) {
+      const message = codeLimitError(counts, options) ?? "";
       expect(message).toMatch(/order without a number/);
       expect(message).not.toMatch(/a minute/);
     }
   });
 
   it("treats a failed count as over the limit", () => {
-    expect(codeLimitError({ phone: Number.POSITIVE_INFINITY, table: 0, site: 0 })).not.toBeNull();
+    expect(codeLimitError({ phone: Number.POSITIVE_INFINITY, table: 0 })).not.toBeNull();
+    expect(codeLimitError({ phone: 1, table: 1, site: Number.POSITIVE_INFINITY }, paid)).not.toBeNull();
   });
 });
 
 describe("tableOrderLimitReached", () => {
-  it("allows eight orders per table in the window", () => {
-    expect(tableOrderLimitReached(7)).toBe(false);
-    expect(tableOrderLimitReached(8)).toBe(true);
+  it("allows fifteen live orders per table in the window", () => {
+    expect(tableOrderLimitReached(14)).toBe(false);
+    expect(tableOrderLimitReached(15)).toBe(true);
   });
 });
 

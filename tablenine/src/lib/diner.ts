@@ -1,12 +1,23 @@
 import "server-only";
-import { type CartLine, cleanText, normaliseIndianMobile, orderTotals, priceCart } from "@/lib/core";
+import {
+  type CartLine,
+  cleanText,
+  maxOrderUnits,
+  normaliseIndianMobile,
+  orderTotals,
+  orderUnitsText,
+  priceCart
+} from "@/lib/core";
+import { sendBillWhenPaid } from "@/lib/bill";
 import { hmacSha256Hex, randomCode, safeEqual } from "@/lib/crypto";
 import { checkOrderToken, getMenu, getSettings, getTableByCode } from "@/lib/data";
-import { hasOtpSecret, isDemo, otpMode, otpSecret, whatsappConfig } from "@/lib/env";
+import { hasOtpSecret, isDemo, otpMode, otpSecret, whatsappConfig, whatsappDailyCodeLimit } from "@/lib/env";
+import { type PaymentMethod, paymentRefusal } from "@/lib/payments";
 import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
 import { limitMessage } from "@/lib/messages";
-import { takeVisitorHit } from "@/lib/ratelimit";
+import { requestIp, takeVisitorHit } from "@/lib/ratelimit";
 import { serviceClient } from "@/lib/supabase/server";
+import { turnstileRefusal } from "@/lib/turnstile";
 import { sendWhatsAppCode } from "@/lib/whatsapp";
 
 /** What the diner side may do, each step checked on the server. Used by the server actions in app/t/[code]. */
@@ -15,28 +26,61 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const codeLifetimeMinutes = 10;
 const maxCodesPerWindow = 3;
-const maxCodesPerTable = 20;
+/** WhatsApp codes are paid messages to the number typed in, so one number gets at most one a minute and six a day. */
+const maxPaidCodesPerMinute = 1;
+const maxPaidCodesPerDay = 6;
+/**
+ * Per QR code, only as a ceiling: the per-network limit for one QR code (placeLimits in limiter.ts) is far lower, so
+ * one device can't use up a table's or the counter's codes for everyone else.
+ */
+const maxCodesPerTable = 30;
 /** A cafe counter serves everyone who walks in, so a pickup point allows more than one table does. */
-const maxCodesPerPickupPoint = 60;
-const maxCodesPerHour = 200;
-const maxTries = 5;
+const maxCodesPerPickupPoint = 150;
+/** Tries at one code in total; each network gets only 5 of them (numberTries in limiter.ts). */
+const maxTries = 15;
 const proofLifetimeMs = 60 * 60 * 1000;
 const orderWindowMinutes = 10;
 /** The sales demo shows its code on screen anyway, so a fixed one is easier to type during a walkthrough. */
 const demoCode = "123456";
-const maxOrdersPerTable = 8;
-const maxOrdersPerPickupPoint = 40;
+/** Live (not cancelled) orders per QR code, so staff free a table by cancelling junk. One network gets far fewer. */
+const maxOrdersPerTable = 15;
+const maxOrdersPerPickupPoint = 120;
 const payableStatuses = ["unpaid", "pending", "failed"] as const;
+const tableCodeShape = /^[0-9a-f]{24}$/;
+const proofShape = /^\d{13}\.[0-9a-f]{64}$/;
+const inactiveTable = "This QR code isn't active. Please ask the staff.";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
-/** Which limit, if any, a new code breaks. Each count includes the new code itself. */
-export function codeLimitError(counts: { phone: number; table: number; site: number }, pickup = false): string | null {
+export type CodeCounts = {
+  /** Codes for this number in the last 10 minutes. */
+  phone: number;
+  /** Codes for this number in the last minute and day (WhatsApp only). */
+  phoneMinute?: number;
+  phoneDay?: number;
+  /** Codes from this QR code in the last 10 minutes. */
+  table: number;
+  /** WhatsApp codes sent by the whole site in the last day. */
+  site?: number;
+};
+
+/**
+ * Which limit, if any, a new code breaks. Each count includes the new code itself. The site-wide count applies only
+ * to paid WhatsApp codes, as a ceiling on cost; on-screen demo codes cost nothing, so it never blocks guests there.
+ */
+export function codeLimitError(
+  counts: CodeCounts,
+  { pickup = false, paid = false, dailyLimit = Number.POSITIVE_INFINITY } = {}
+): string | null {
   if (counts.phone > maxCodesPerWindow)
     return "Too many codes for this number. Please try again in a few minutes, or order without a number.";
+  if (paid && (counts.phoneMinute ?? 0) > maxPaidCodesPerMinute)
+    return "We've just sent a code to this number. Please check WhatsApp, or ask for a new one in a minute.";
+  if (paid && (counts.phoneDay ?? 0) > maxPaidCodesPerDay)
+    return "Too many codes for this number today. Please order without a number.";
   if (counts.table > (pickup ? maxCodesPerPickupPoint : maxCodesPerTable))
     return "Lots of codes from this QR code just now. Please ask the staff, or order without a number.";
-  if (counts.site > maxCodesPerHour)
+  if (paid && (counts.site ?? 0) > dailyLimit)
     return "We're sending a lot of codes right now. Please try again later, or order without a number.";
   return null;
 }
@@ -69,19 +113,27 @@ async function hashCode(phone: string, code: string) {
 }
 
 /**
- * Sends (or in the demo, shows) a one-time code for a mobile number. The code is saved before the counts are taken,
- * so requests that arrive together all see each other and can't slip past a limit together.
+ * Sends (or in the demo, shows) a one-time code for a mobile number. The cheapest checks come first: the input's
+ * shape, then Turnstile, then one table lookup, then the per-visitor limits, and only then any writes. The code is
+ * saved before the counts are taken, so requests that arrive together all see each other and can't slip past a limit
+ * together.
  */
 export async function requestCode(
   tableCode: string,
-  phoneInput: string
+  phoneInput: string,
+  turnstileToken?: string
 ): Promise<Result<{ phone: string; demoCode?: string }>> {
-  const table = await getTableByCode(tableCode);
-  if (!table) return { ok: false, error: "This QR code isn't active. Please ask the staff." };
+  if (!tableCodeShape.test(tableCode)) return { ok: false, error: inactiveTable };
   if (!phoneCheckAvailable()) return { ok: false, error: "The number check isn't set up yet." };
   const phone = normaliseIndianMobile(phoneInput);
   if (!phone) return { ok: false, error: "Enter a 10-digit Indian mobile number." };
-  const pass = await takeVisitorHit("code");
+  const human = await turnstileRefusal(turnstileToken, "diner", await requestIp(), false);
+  if (human) return { ok: false, error: human };
+  const table = await getTableByCode(tableCode);
+  if (!table) return { ok: false, error: inactiveTable };
+
+  const byWhatsApp = sendsByWhatsApp();
+  const pass = await takeVisitorHit("code", { place: { code: tableCode, pickup: table.pickup }, paid: byWhatsApp });
   if (!pass.ok) return { ok: false, error: limitMessage("code", pass.scope, pass.retryAfterSeconds) };
   const refused = async (error: string) => {
     await pass.release();
@@ -89,7 +141,6 @@ export async function requestCode(
   };
 
   const db = serviceClient();
-  const byWhatsApp = sendsByWhatsApp();
   const code = byWhatsApp ? randomCode() : demoCode;
   const { data: challenge, error } = await db
     .from("otp_challenges")
@@ -107,16 +158,33 @@ export async function requestCode(
     result.error ? Number.POSITIVE_INFINITY : (result.count ?? 0);
   const recent = (since: string) =>
     db.from("otp_challenges").select("id", { count: "exact", head: true }).gte("created_at", since);
+  const phoneWindowMinutes = byWhatsApp ? 24 * 60 : codeLifetimeMinutes;
   const [byPhone, byTable, bySite] = await Promise.all([
-    recent(minutesAgo(codeLifetimeMinutes)).eq("phone", phone),
+    db
+      .from("otp_challenges")
+      .select("created_at")
+      .eq("phone", phone)
+      .gte("created_at", minutesAgo(phoneWindowMinutes))
+      .order("created_at", { ascending: false })
+      .limit((byWhatsApp ? maxPaidCodesPerDay : maxCodesPerWindow) + 1),
     recent(minutesAgo(codeLifetimeMinutes)).eq("table_id", table.id),
-    recent(minutesAgo(60))
+    byWhatsApp ? recent(minutesAgo(24 * 60)) : Promise.resolve({ count: 0, error: null })
   ]);
-  const limitError = codeLimitError(
-    { phone: counted(byPhone), table: counted(byTable), site: counted(bySite) },
-    table.pickup
-  );
+  const phoneTimes = byPhone.error ? null : (byPhone.data ?? []).map((row) => new Date(row.created_at).getTime());
+  const within = (minutes: number) =>
+    phoneTimes ? phoneTimes.filter((at) => at >= Date.now() - minutes * 60_000).length : Number.POSITIVE_INFINITY;
+  const dailyLimit = whatsappDailyCodeLimit();
+  const counts = {
+    phone: within(codeLifetimeMinutes),
+    phoneMinute: within(1),
+    phoneDay: phoneTimes ? phoneTimes.length : Number.POSITIVE_INFINITY,
+    table: counted(byTable),
+    site: counted(bySite)
+  };
+  const limitError = codeLimitError(counts, { pickup: table.pickup, paid: byWhatsApp, dailyLimit });
   if (limitError) {
+    if (byWhatsApp && counts.site > dailyLimit)
+      console.error(`TableNine: the daily ceiling of ${dailyLimit} WhatsApp codes was reached; codes are refused.`);
     await db.from("otp_challenges").delete().eq("id", challenge.id);
     return refused(limitError);
   }
@@ -140,6 +208,8 @@ export async function verifyCode(
   const code = codeInput.replace(/\s/g, "");
   if (!phoneCheckAvailable()) return { ok: false, error: "The number check isn't set up yet." };
   if (!phone || !/^\d{6}$/.test(code)) return { ok: false, error: "Enter the 6-digit code." };
+  const pass = await takeVisitorHit("verify", { number: phone });
+  if (!pass.ok) return { ok: false, error: limitMessage("verify", pass.scope, pass.retryAfterSeconds) };
 
   const db = serviceClient();
   const { data: challenge } = await db
@@ -159,6 +229,7 @@ export async function verifyCode(
   if (!safeEqual(challenge.code_hash, await hashCode(phone, code)))
     return { ok: false, error: "That code doesn't match. Try again." };
 
+  await pass.release();
   await db.from("otp_challenges").update({ verified_at: new Date().toISOString() }).eq("id", challenge.id);
   const { data: guest } = await db.from("guests").select("welcome_offer_used").eq("phone", phone).maybeSingle();
   const expiresAt = Date.now() + proofLifetimeMs;
@@ -177,7 +248,7 @@ export type PlaceOrderInput = {
   tableCode: string;
   cart: CartLine[];
   note: string;
-  payment: "counter" | "online";
+  payment: PaymentMethod;
   guest: { name: string; phone: string; proof: string; optIn: boolean } | null;
 };
 
@@ -196,44 +267,61 @@ export type PlacedOrder = {
   } | null;
 };
 
-export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedOrder>> {
-  const [table, settings, menu] = await Promise.all([getTableByCode(input.tableCode), getSettings(), getMenu()]);
-  if (!table) return { ok: false, error: "This QR code isn't active. Please ask the staff." };
+/**
+ * Places an order. The cheapest checks come first: the input's shape and the number proof (no queries), then
+ * Turnstile, then one table lookup, then the per-visitor limits; the menu, settings and table count come after, and
+ * a refusal from then on gives the visitor's hit back.
+ */
+export async function placeOrder(input: PlaceOrderInput, turnstileToken?: string): Promise<Result<PlacedOrder>> {
+  if (!tableCodeShape.test(input.tableCode)) return { ok: false, error: inactiveTable };
+  if (input.cart.length === 0) return { ok: false, error: "Add something to your order first." };
+  const phone = input.guest ? normaliseIndianMobile(input.guest.phone) : null;
+  if (
+    input.guest &&
+    (!phone ||
+      !proofShape.test(input.guest.proof) ||
+      !phoneCheckAvailable() ||
+      !(await checkProof(phone, input.guest.proof)))
+  ) {
+    return { ok: false, error: "Please check your number again." };
+  }
+  const human = await turnstileRefusal(turnstileToken, "diner", await requestIp(), true);
+  if (human) return { ok: false, error: human };
+  const table = await getTableByCode(input.tableCode);
+  if (!table) return { ok: false, error: inactiveTable };
+
+  const pass = await takeVisitorHit("order", { place: { code: input.tableCode, pickup: table.pickup } });
+  if (!pass.ok) return { ok: false, error: limitMessage("order", pass.scope, pass.retryAfterSeconds) };
+  const refused = async (error: string): Promise<Result<PlacedOrder>> => {
+    await pass.release();
+    return { ok: false, error };
+  };
+
+  const loaded = await Promise.all([getSettings(), getMenu()]).catch(() => null);
+  if (!loaded) return refused("We couldn't place your order. Please try again.");
+  const [settings, menu] = loaded;
   if (!settings.accepting_orders)
-    return { ok: false, error: `${settings.restaurant_name} isn't taking orders right now. Please ask the staff.` };
-  if (input.payment === "counter" && !settings.pay_at_counter)
-    return { ok: false, error: "Please pay online for this order." };
-  if (input.payment === "online" && !settings.pay_online)
-    return { ok: false, error: "Online payment is off. Please pay at the counter." };
+    return refused(`${settings.restaurant_name} isn't taking orders right now. Please ask the staff.`);
+  const refusal = paymentRefusal(input.payment, settings);
+  if (refusal) return refused(refusal);
 
   const priced = priceCart(input.cart, menu.items, settings.tax_percent);
-  if (priced.unavailable.length > 0) {
-    return { ok: false, error: `${priced.unavailable.join(", ")} just sold out. Please update your order.` };
-  }
-  if (priced.changed.length > 0) {
-    return {
-      ok: false,
-      error: `The choices for ${priced.changed.join(", ")} have changed. Please remove it and add it again.`
-    };
-  }
-  if (priced.lines.length === 0) return { ok: false, error: "Add something to your order first." };
+  if (priced.unavailable.length > 0)
+    return refused(`${priced.unavailable.join(", ")} just sold out. Please update your order.`);
+  if (priced.changed.length > 0)
+    return refused(`The choices for ${priced.changed.join(", ")} have changed. Please remove it and add it again.`);
+  if (priced.lines.length === 0) return refused("Add something to your order first.");
+  if (priced.units > maxOrderUnits) return refused(orderUnitsText);
 
   const db = serviceClient();
   const { count: recentOrders, error: countError } = await db
     .from("orders")
     .select("id", { count: "exact", head: true })
     .eq("table_id", table.id)
+    .neq("status", "cancelled")
     .gte("created_at", minutesAgo(orderWindowMinutes));
-  if (countError || tableOrderLimitReached(recentOrders ?? 0, table.pickup)) {
-    return { ok: false, error: "Lots of orders from this QR code just now. Please ask the staff." };
-  }
-  const phone = input.guest ? normaliseIndianMobile(input.guest.phone) : null;
-  if (input.guest && (!phone || !phoneCheckAvailable() || !(await checkProof(phone, input.guest.proof)))) {
-    return { ok: false, error: "Please check your number again." };
-  }
-
-  const pass = await takeVisitorHit("order");
-  if (!pass.ok) return { ok: false, error: limitMessage("order", pass.scope, pass.retryAfterSeconds) };
+  if (countError || tableOrderLimitReached(recentOrders ?? 0, table.pickup))
+    return refused("Lots of orders from this QR code just now. Please ask the staff.");
 
   let guestId: string | null = null;
   let guestName = "";
@@ -294,6 +382,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
 
   const totals = orderTotals(priced.subtotal, settings.tax_percent, offerText ? settings.welcome_discount_percent : 0);
   if (input.payment === "online" && totals.total < 100) return failed(undefined, "Online payment needs at least ₹1.");
+  if (input.payment === "upi" && totals.total < 100) return failed(undefined, "UPI payment needs at least ₹1.");
 
   const { data: order, error } = await db
     .from("orders")
@@ -321,6 +410,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<Result<PlacedO
     .from("orders")
     .select("id", { count: "exact", head: true })
     .eq("table_id", table.id)
+    .neq("status", "cancelled")
     .gte("created_at", minutesAgo(orderWindowMinutes));
   if (recountError || (ordersNow ?? 0) > orderLimit(table.pickup)) {
     return failed(order.id, "Lots of orders from this QR code just now. Please ask the staff.");
@@ -416,7 +506,10 @@ async function recordCapturedPayment(order: PaymentOrder, paymentId: string): Pr
       .neq("status", "cancelled")
       .select("id")
       .maybeSingle();
-    if (data) return "paid";
+    if (data) {
+      sendBillWhenPaid(order.id);
+      return "paid";
+    }
     const { data: now } = await db.from("orders").select(paymentOrderColumns).eq("id", order.id).maybeSingle();
     if (!now) return "none";
     if (capturedPaymentEffect(now as PaymentOrder) === "record-only")
@@ -492,4 +585,22 @@ export async function switchToCounter(orderId: string, token: string): Promise<R
     .select("id")
     .maybeSingle();
   return data ? { ok: true, value: null } : { ok: false, error: "This order is already paid." };
+}
+
+/**
+ * The guest says they paid by UPI: the order waits for staff to see the money and mark it paid. Only an unpaid UPI
+ * order moves, so asking twice, or after staff marked it paid, changes nothing.
+ */
+export async function markUpiSent(orderId: string, token: string): Promise<Result<null>> {
+  if (!(await checkOrderToken(orderId, token))) return { ok: false, error: "We couldn't find that order." };
+  const { error } = await serviceClient()
+    .from("orders")
+    .update({ payment_status: "pending" })
+    .eq("id", orderId)
+    .eq("payment_method", "upi")
+    .eq("payment_status", "unpaid")
+    .neq("status", "cancelled");
+  return error
+    ? { ok: false, error: "That didn't go through. Please try again, or tell the staff." }
+    : { ok: true, value: null };
 }

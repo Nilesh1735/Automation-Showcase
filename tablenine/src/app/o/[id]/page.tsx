@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { textOn } from "@/lib/core";
+import { billUrl } from "@/lib/bill";
 import { getOrderForDiner, getSettings } from "@/lib/data";
+import { isDemo } from "@/lib/env";
+import { upiPanel } from "@/lib/upi";
 import { OrderStatusView } from "./OrderStatusView";
 
 export const metadata: Metadata = { title: "Your order" };
@@ -17,6 +20,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/o/
   const tableCode = typeof query.t === "string" && /^[0-9a-f]{24}$/.test(query.t) ? query.t : "";
   const [order, settings] = await Promise.all([getOrderForDiner(id, token), getSettings()]);
   if (!order) notFound();
+  const upi = await upiPanel(order, settings);
   const style = { "--accent": settings.brand_color, "--on-accent": textOn(settings.brand_color) } as CSSProperties;
   return (
     <div style={style}>
@@ -26,6 +30,9 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/o/
         tableCode={tableCode}
         restaurantName={settings.restaurant_name}
         taxLabel={settings.tax_label}
+        upi={upi}
+        billUrl={billUrl(order.id, token)}
+        demo={isDemo()}
       />
     </div>
   );

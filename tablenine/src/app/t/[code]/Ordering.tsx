@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronLeft, Gift, Minus, Plus, ShoppingBag, X } from "lucide-react";
+import { Banknote, Check, ChevronLeft, CreditCard, Gift, Minus, Plus, QrCode, ShoppingBag, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -14,10 +14,20 @@ import {
   useTransition
 } from "react";
 import { DishImage } from "@/components/DishImage";
+import { type TurnstileConfig, useTurnstile } from "@/components/Turnstile";
 import { VegMark } from "@/components/VegMark";
-import { type CartChoice, cartLineKey, formatPaise, orderTotals, resolveChoices } from "@/lib/core";
+import {
+  type CartChoice,
+  cartLineKey,
+  formatPaise,
+  maxOrderUnits,
+  orderTotals,
+  orderUnitsText,
+  resolveChoices
+} from "@/lib/core";
 import type { Category, MenuItem, Settings } from "@/lib/data";
 import { dinerMessage } from "@/lib/messages";
+import { type PaymentMethod, paymentChoices } from "@/lib/payments";
 import {
   confirmPaymentAction,
   placeOrderAction,
@@ -36,6 +46,8 @@ type Props = {
   items: MenuItem[];
   phoneCheck: boolean;
   demo: boolean;
+  /** Cloudflare Turnstile on "Send code" and "Place order", when it is set up. */
+  turnstile?: TurnstileConfig;
 };
 
 type CartEntry = { itemId: string; quantity: number; choices: CartChoice[] };
@@ -43,10 +55,19 @@ type CartEntry = { itemId: string; quantity: number; choices: CartChoice[] };
 type Cart = Record<string, CartEntry>;
 type Line = { key: string; item: MenuItem; quantity: number; choices: CartChoice[]; summary: string; unit: number };
 
-/** A cart saved in this tab, checked against today's menu. Older saves (dish id → quantity) still load. */
-function readSavedCart(saved: unknown, byId: Map<string, MenuItem>): Cart {
-  if (!saved || typeof saved !== "object") return {};
-  const cart: Cart = {};
+type SavedCart = { cart: Cart; soldOut: string[]; changed: string[]; gone: boolean };
+
+/**
+ * A cart saved in this tab, checked against today's menu. Older saves (dish id → quantity) still load. Dishes that
+ * sold out, left the menu or whose choices changed are taken out and listed, so the guest can be told.
+ */
+function readSavedCart(saved: unknown, byId: Map<string, MenuItem>): SavedCart {
+  const result: SavedCart = { cart: {}, soldOut: [], changed: [], gone: false };
+  if (!saved || typeof saved !== "object") return result;
+  const note = (list: string[], name: string) => {
+    if (!list.includes(name)) list.push(name);
+  };
+  let units = 0;
   for (const [key, value] of Object.entries(saved)) {
     const entry: CartEntry | null =
       typeof value === "number"
@@ -55,17 +76,53 @@ function readSavedCart(saved: unknown, byId: Map<string, MenuItem>): Cart {
           ? (value as CartEntry)
           : null;
     const item = entry ? byId.get(String(entry.itemId)) : undefined;
-    const quantity = Math.min(50, Math.floor(Number(entry?.quantity)));
-    if (!entry || !item?.available || !(quantity > 0) || !Array.isArray(entry.choices)) continue;
-    const choices = entry.choices.filter(
-      (choice): choice is CartChoice =>
-        Boolean(choice) && typeof choice.group === "string" && typeof choice.option === "string"
-    );
-    const resolved = choices.length === entry.choices.length ? resolveChoices(item.choices, choices) : null;
-    if (!resolved) continue;
-    cart[cartLineKey(item.id, resolved)] = { itemId: item.id, quantity, choices };
+    const quantity = Math.min(maxOrderUnits - units, Math.floor(Number(entry?.quantity)));
+    if (!entry || !(quantity > 0)) continue;
+    if (!item) {
+      result.gone = true;
+      continue;
+    }
+    if (!item.available) {
+      note(result.soldOut, item.name);
+      continue;
+    }
+    const choices = Array.isArray(entry.choices)
+      ? entry.choices.filter(
+          (choice): choice is CartChoice =>
+            Boolean(choice) && typeof choice.group === "string" && typeof choice.option === "string"
+        )
+      : [];
+    const resolved =
+      Array.isArray(entry.choices) && choices.length === entry.choices.length
+        ? resolveChoices(item.choices, choices)
+        : null;
+    if (!resolved) {
+      note(result.changed, item.name);
+      continue;
+    }
+    result.cart[cartLineKey(item.id, resolved)] = { itemId: item.id, quantity, choices };
+    units += quantity;
   }
-  return cart;
+  return result;
+}
+
+/** How many more units fit in the order. */
+const roomIn = (cart: Cart) => maxOrderUnits - Object.values(cart).reduce((sum, entry) => sum + entry.quantity, 0);
+
+const listNames = (names: string[]) =>
+  names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** What the guest is told when their saved order lost items since they last opened the menu. */
+function savedCartNotice({ soldOut, changed, gone }: SavedCart) {
+  const parts: string[] = [];
+  if (changed.length > 0)
+    parts.push(
+      `The options for ${listNames(changed)} changed, so we took ${changed.length === 1 ? "it" : "them"} out. Please add ${changed.length === 1 ? "it" : "them"} again.`
+    );
+  if (soldOut.length > 0)
+    parts.push(`${listNames(soldOut)} sold out, so we took ${soldOut.length === 1 ? "it" : "them"} out.`);
+  if (gone) parts.push("Something you chose is no longer on the menu, so we took it out.");
+  return parts.length > 0 ? `Your order has changed. ${parts.join(" ")}` : "";
 }
 type CheckState =
   | { step: "number"; error: string }
@@ -101,13 +158,24 @@ function loadRazorpay() {
   });
 }
 
-function Stepper({ name, quantity, onChange }: { name: string; quantity: number; onChange: (next: number) => void }) {
+function Stepper({
+  name,
+  quantity,
+  max,
+  onChange
+}: {
+  name: string;
+  quantity: number;
+  max: number;
+  onChange: (next: number) => void;
+}) {
   if (quantity === 0) {
     return (
       <button
         type="button"
         className="btn btn-ghost btn-small min-w-20 border-accent bg-white text-accent"
         onClick={() => onChange(1)}
+        disabled={max < 1}
       >
         Add<span className="sr-only"> {name}</span>
       </button>
@@ -131,7 +199,7 @@ function Stepper({ name, quantity, onChange }: { name: string; quantity: number;
         className="grid size-11 cursor-pointer place-items-center rounded-full disabled:opacity-50"
         aria-label={`One more ${name}`}
         onClick={() => onChange(quantity + 1)}
-        disabled={quantity >= 50}
+        disabled={quantity >= max}
       >
         <Plus className="size-4" aria-hidden />
       </button>
@@ -139,7 +207,17 @@ function Stepper({ name, quantity, onChange }: { name: string; quantity: number;
   );
 }
 
-export function Ordering({ tableCode, tableLabel, pickup, settings, categories, items, phoneCheck, demo }: Props) {
+export function Ordering({
+  tableCode,
+  tableLabel,
+  pickup,
+  settings,
+  categories,
+  items,
+  phoneCheck,
+  demo,
+  turnstile = null
+}: Props) {
   const router = useRouter();
   const storageKey = `tablenine:cart:${tableCode}`;
   const place = pickup ? tableLabel : `Table ${tableLabel}`;
@@ -148,6 +226,7 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState<MenuItem | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [cartNotice, setCartNotice] = useState("");
   const cartButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const [activeCategory, setActiveCategory] = useState(categories[0]?.id ?? "");
@@ -155,7 +234,10 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
 
   useEffect(() => {
     try {
-      setCart(readSavedCart(JSON.parse(sessionStorage.getItem(storageKey) ?? "{}"), byId));
+      const saved = readSavedCart(JSON.parse(sessionStorage.getItem(storageKey) ?? "{}"), byId);
+      setCart(saved.cart);
+      const notice = savedCartNotice(saved);
+      if (notice) setCartNotice(notice);
     } catch {
       // A damaged saved cart starts empty.
     }
@@ -178,13 +260,13 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
 
   const closeCheckout = useCallback(() => setOpen(false), []);
 
-  /** Sets a cart line's quantity; 0 removes it. */
+  /** Sets a cart line's quantity, within the order's limit; 0 removes it. */
   const change = (key: string, quantity: number) => {
     setCart((current) => {
       const entry = current[key];
       const next = { ...current };
       if (quantity <= 0) delete next[key];
-      else if (entry) next[key] = { ...entry, quantity: Math.min(50, quantity) };
+      else if (entry) next[key] = { ...entry, quantity: Math.min(quantity, entry.quantity + roomIn(current)) };
       return next;
     });
   };
@@ -194,10 +276,14 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
     const resolved = resolveChoices(item.choices, choices);
     if (!resolved) return;
     const key = cartLineKey(item.id, resolved);
-    setCart((current) => ({
-      ...current,
-      [key]: { itemId: item.id, choices, quantity: Math.min(50, (current[key]?.quantity ?? 0) + quantity) }
-    }));
+    setCart((current) => {
+      const adding = Math.min(quantity, roomIn(current));
+      if (adding <= 0) return current;
+      return {
+        ...current,
+        [key]: { itemId: item.id, choices, quantity: (current[key]?.quantity ?? 0) + adding }
+      };
+    });
   };
 
   const lines: Line[] = [];
@@ -215,6 +301,7 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
     });
   }
   const count = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const room = maxOrderUnits - count;
   const subtotal = lines.reduce((sum, line) => sum + line.unit * line.quantity, 0);
   const countOf = (itemId: string) =>
     lines.filter((line) => line.item.id === itemId).reduce((sum, line) => sum + line.quantity, 0);
@@ -273,6 +360,22 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
             >
               The kitchen isn&apos;t taking orders right now. You can still browse the menu.
             </p>
+          )}
+          {cartNotice && (
+            <div
+              className="mt-3 flex items-start gap-2 rounded-xl border border-line bg-soft py-2 pr-1 pl-3 text-sm"
+              role="status"
+            >
+              <p className="flex-1 py-1">{cartNotice}</p>
+              <button
+                type="button"
+                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-white"
+                aria-label="Dismiss"
+                onClick={() => setCartNotice("")}
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
           )}
         </header>
 
@@ -349,6 +452,7 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
                             <Stepper
                               name={item.name}
                               quantity={cart[item.id]?.quantity ?? 0}
+                              max={(cart[item.id]?.quantity ?? 0) + room}
                               onChange={(next) =>
                                 cart[item.id] ? change(item.id, next) : next > 0 && add(item, [], next)
                               }
@@ -371,6 +475,11 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
 
       {count > 0 && !open && (
         <div className="fixed inset-x-0 bottom-0 z-20 p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          {room <= 0 && (
+            <p className="mx-auto mb-2 max-w-2xl rounded-xl bg-white px-3 py-2 text-sm shadow-md ring-1 ring-line">
+              {orderUnitsText}
+            </p>
+          )}
           <button
             ref={cartButton}
             type="button"
@@ -392,6 +501,7 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
       {choosing && (
         <ChoiceSheet
           item={choosing}
+          room={room}
           onAdd={(choices, quantity) => {
             add(choosing, choices, quantity);
             setChoosing(null);
@@ -404,11 +514,13 @@ export function Ordering({ tableCode, tableLabel, pickup, settings, categories, 
         <Checkout
           tableCode={tableCode}
           place={place}
+          pickup={pickup}
           settings={settings}
           lines={lines}
           subtotal={subtotal}
           phoneCheck={phoneCheck}
           offerSignup={!demo}
+          turnstile={turnstile}
           onChange={change}
           onClose={closeCheckout}
           onPlaced={(path) => {
@@ -434,9 +546,10 @@ function ChooseButton({ name, added, onClick }: { name: string; added: number; o
     >
       {added > 0 ? (
         <>
+          <span className="sr-only">{name}: </span>
+          <span className="tabular-nums">{added} added</span>
+          <span className="sr-only">. Add another</span>
           <Plus className="size-4" aria-hidden />
-          {added}
-          <span className="sr-only"> {name} in your order. Add another</span>
         </>
       ) : (
         <>
@@ -450,10 +563,13 @@ function ChooseButton({ name, added, onClick }: { name: string; added: number; o
 /** Size, milk, extras and the like, picked before a dish goes into the order. */
 function ChoiceSheet({
   item,
+  room,
   onAdd,
   onClose
 }: {
   item: MenuItem;
+  /** How many more units the order can take. */
+  room: number;
   onAdd: (choices: CartChoice[], quantity: number) => void;
   onClose: () => void;
 }) {
@@ -563,9 +679,15 @@ function ChoiceSheet({
             );
           })}
         </div>
+        {room <= 0 && <p className="border-t border-line px-4 pt-3 text-sm text-muted">{orderUnitsText}</p>}
         <div className="flex items-center gap-3 border-t border-line p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <Stepper name={item.name} quantity={quantity} onChange={(next) => setQuantity(Math.max(1, next))} />
-          <button type="submit" className="btn btn-primary h-13 flex-1 text-base" disabled={!resolved}>
+          <Stepper
+            name={item.name}
+            quantity={quantity}
+            max={Math.max(1, room)}
+            onChange={(next) => setQuantity(Math.max(1, next))}
+          />
+          <button type="submit" className="btn btn-primary h-13 flex-1 text-base" disabled={!resolved || room <= 0}>
             {resolved ? `Add · ${formatPaise((item.price_paise + resolved.extra) * quantity)}` : "Choose to add"}
           </button>
         </div>
@@ -645,14 +767,28 @@ function OfferBadge({ offer, label }: { offer: string; label: string }) {
   );
 }
 
+/** The words on each way-to-pay card. Paying at the counter happens after the meal at a table, or on collecting. */
+function payOption(method: PaymentMethod, pickup: boolean) {
+  if (method === "upi")
+    return { title: "Pay now by UPI", hint: "Scan the QR or open your UPI app on the next screen.", icon: QrCode };
+  if (method === "online") return { title: "Pay online", hint: "Card or UPI, through Razorpay.", icon: CreditCard };
+  return {
+    title: "Pay at the counter",
+    hint: pickup ? "Cash, card or UPI when you collect your order." : "Cash, card or UPI after your meal.",
+    icon: Banknote
+  };
+}
+
 function Checkout({
   tableCode,
   place,
+  pickup,
   settings,
   lines,
   subtotal,
   phoneCheck,
   offerSignup,
+  turnstile,
   onChange,
   onClose,
   onPlaced
@@ -660,12 +796,14 @@ function Checkout({
   tableCode: string;
   /** "Table 4", or a pickup point's name such as "Counter". */
   place: string;
+  pickup: boolean;
   settings: Settings;
   lines: Line[];
   subtotal: number;
   phoneCheck: boolean;
   /** Off on the showcase, where the code is shown on screen and a number can't be signed up for offers. */
   offerSignup: boolean;
+  turnstile: TurnstileConfig;
   onChange: (key: string, quantity: number) => void;
   onClose: () => void;
   onPlaced: (path: string) => void;
@@ -680,10 +818,14 @@ function Checkout({
   const [addNumber, setAddNumber] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const [check, setCheck] = useState<CheckState>({ step: "number", error: "" });
-  const [payment, setPayment] = useState<"counter" | "online">(settings.pay_at_counter ? "counter" : "online");
+  const payChoices = paymentChoices(settings);
+  const [payment, setPayment] = useState<PaymentMethod>(payChoices[0] ?? "counter");
   const [error, setError] = useState("");
   const [paymentStuck, setPaymentStuck] = useState<PendingPayment | null>(null);
   const [pending, startTransition] = useTransition();
+  /** Which number-check step is running, so only its own button says so; null while ordering or paying. */
+  const [codeWork, setCodeWork] = useState<"send" | "verify" | null>(null);
+  const human = useTurnstile(turnstile, "diner");
   const onCloseRef = useRef(onClose);
   const busy = useRef(false);
   const razorpayOpen = useRef(false);
@@ -695,7 +837,7 @@ function Checkout({
   }, [pending]);
 
   const offerOn = phoneCheck && settings.welcome_offer_enabled;
-  const offerPhrase = settings.welcome_offer.charAt(0).toLowerCase() + settings.welcome_offer.slice(1);
+  const room = maxOrderUnits - lines.reduce((sum, line) => sum + line.quantity, 0);
   const getsDiscount = offerOn && check.step === "checked" && !check.returning && settings.welcome_discount_percent > 0;
   const totals = orderTotals(subtotal, settings.tax_percent, getsDiscount ? settings.welcome_discount_percent : 0);
 
@@ -744,18 +886,22 @@ function Checkout({
     });
   const offline = "Something went wrong on our side. Please try again.";
 
-  const sendCode = () =>
+  const sendCode = () => {
+    setCodeWork("send");
     attempt(
       async () => {
-        const result = await requestCodeAction(tableCode, phone);
+        const result = await requestCodeAction(tableCode, phone, await human.getToken());
+        human.reset();
         if (!result.ok) return setCheck({ step: "number", error: result.error });
         setCode("");
         setCheck({ step: "code", phone: result.value.phone, demoCode: result.value.demoCode, error: "" });
       },
       () => setCheck({ step: "number", error: offline })
     );
+  };
 
-  const verify = () =>
+  const verify = () => {
+    setCodeWork("verify");
     attempt(
       async () => {
         if (check.step !== "code") return;
@@ -770,12 +916,14 @@ function Checkout({
       },
       () => setCheck((current) => (current.step === "code" ? { ...current, error: offline } : current))
     );
+  };
 
   const statusPath = (orderId: string, token: string) => `/o/${orderId}?k=${token}&t=${tableCode}`;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setError("");
+    setCodeWork(null);
     attempt(
       async () => {
         const result = await placeOrderAction({
@@ -783,8 +931,10 @@ function Checkout({
           cart: lines.map((line) => ({ itemId: line.item.id, quantity: line.quantity, choices: line.choices })),
           note,
           payment,
-          guest: check.step === "checked" ? { name, phone: check.phone, proof: check.proof, optIn } : null
+          guest: check.step === "checked" ? { name, phone: check.phone, proof: check.proof, optIn } : null,
+          turnstileToken: await human.getToken()
         });
+        human.reset();
         if (!result.ok) return setError(result.error);
         const { orderId, token, checkout } = result.value;
         const path = statusPath(orderId, token);
@@ -889,11 +1039,13 @@ function Checkout({
                   <Stepper
                     name={summary ? `${item.name} (${summary})` : item.name}
                     quantity={quantity}
+                    max={quantity + room}
                     onChange={(next) => onChange(key, next)}
                   />
                 </li>
               ))}
             </ul>
+            {room <= 0 && <p className="text-sm text-muted">{orderUnitsText}</p>}
 
             <label htmlFor="order-note" className="label mt-3">
               Anything the kitchen should know? <span className="font-normal text-muted">(optional)</span>
@@ -904,7 +1056,7 @@ function Checkout({
               value={note}
               onChange={(event) => setNote(event.target.value)}
               maxLength={200}
-              placeholder="Less spicy, no onion…"
+              placeholder="No onion, less sugar…"
             />
 
             {phoneCheck && (
@@ -914,7 +1066,7 @@ function Checkout({
                 {!addNumber && (
                   <>
                     <ul className="mt-3 space-y-1.5 text-sm">
-                      {offerOn && <li>{dinerMessage("numberNew", { offer: offerPhrase })}</li>}
+                      {offerOn && <li>{dinerMessage("numberNew")}</li>}
                       {offerSignup && (
                         <li>{dinerMessage("numberRegular", { restaurant: settings.restaurant_name })}</li>
                       )}
@@ -965,7 +1117,7 @@ function Checkout({
                         onClick={sendCode}
                         disabled={pending || phone.trim().length < 10}
                       >
-                        Send code
+                        {pending && codeWork === "send" ? "Sending…" : "Send code"}
                       </button>
                     </div>
                     {check.error && (
@@ -1016,7 +1168,7 @@ function Checkout({
                         onClick={verify}
                         disabled={pending || code.trim().length < 6}
                       >
-                        Check
+                        {pending && codeWork === "verify" ? "Checking…" : "Check"}
                       </button>
                     </div>
                     {check.error && (
@@ -1066,36 +1218,39 @@ function Checkout({
               </fieldset>
             )}
 
-            {settings.pay_at_counter && settings.pay_online && (
+            {payChoices.length > 1 && (
               <fieldset className="mt-5">
                 <legend className="label">How would you like to pay?</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      ["counter", "At the counter", "Cash, card or UPI"],
-                      ["online", "Pay now", "UPI or card"]
-                    ] as const
-                  ).map(([value, title, hint]) => (
-                    <label
-                      key={value}
-                      className="flex min-h-16 cursor-pointer flex-col justify-center rounded-2xl border border-line px-3.5 py-2 has-[:checked]:border-ink has-[:checked]:ring-1 has-[:checked]:ring-ink"
-                    >
-                      <span className="flex items-center gap-2 font-semibold">
+                <div className="grid gap-2">
+                  {payChoices.map((value) => {
+                    const option = payOption(value, pickup);
+                    const Icon = option.icon;
+                    return (
+                      <label
+                        key={value}
+                        className="flex min-h-18 cursor-pointer items-center gap-3 rounded-2xl border border-line px-4 py-3 has-[:checked]:border-ink has-[:checked]:bg-soft has-[:checked]:ring-1 has-[:checked]:ring-ink"
+                      >
                         <input
                           type="radio"
                           name="payment"
                           value={value}
                           checked={payment === value}
                           onChange={() => setPayment(value)}
-                          className="size-4 accent-[var(--color-ink)]"
+                          className="size-5 shrink-0 accent-[var(--color-ink)]"
                         />
-                        {title}
-                      </span>
-                      <span className="ml-6 text-xs text-muted">{hint}</span>
-                    </label>
-                  ))}
+                        <Icon className="size-6 shrink-0 text-muted" aria-hidden />
+                        <span className="min-w-0">
+                          <span className="block font-semibold">{option.title}</span>
+                          <span className="block text-sm text-muted">{option.hint}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
               </fieldset>
+            )}
+            {payChoices.length === 1 && payment === "upi" && (
+              <p className="mt-5 text-sm text-muted">You pay by UPI on the next screen, after you place the order.</p>
             )}
 
             <dl className="mt-5 space-y-1.5 text-[15px] tabular-nums">
@@ -1127,6 +1282,7 @@ function Checkout({
           </div>
 
           <div className="border-t border-line p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+            {human.enabled && <div ref={human.box} className="mb-2 empty:hidden" />}
             {error && (
               <p className="mb-2 flex items-start gap-2 text-sm text-nonveg" role="alert">
                 <X className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -1153,11 +1309,13 @@ function Checkout({
                 className="btn btn-primary h-13 w-full text-base"
                 disabled={pending || !settings.accepting_orders}
               >
-                {pending
+                {pending && codeWork === null
                   ? "Placing your order…"
                   : payment === "online"
                     ? `Pay ${formatPaise(totals.total)}`
-                    : `Place order · ${formatPaise(totals.total)}`}
+                    : payment === "upi"
+                      ? `Place order and pay by UPI · ${formatPaise(totals.total)}`
+                      : `Place order · ${formatPaise(totals.total)}`}
               </button>
             )}
           </div>

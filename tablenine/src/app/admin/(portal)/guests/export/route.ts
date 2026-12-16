@@ -1,3 +1,4 @@
+import { verifiedStaffClaims } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 
 function cell(value: string) {
@@ -14,8 +15,7 @@ function forbidden() {
 
 export async function GET() {
   const supabase = await staffClient();
-  const { data: auth } = await supabase.auth.getClaims();
-  const userId = auth?.claims?.sub;
+  const userId = (await verifiedStaffClaims(supabase))?.sub;
   if (!userId) return forbidden();
   const { data: staff } = await supabase.from("staff").select("role").eq("user_id", userId).maybeSingle();
   if (!staff || (staff.role !== "owner" && staff.role !== "manager")) return forbidden();

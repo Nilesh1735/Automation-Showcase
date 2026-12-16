@@ -31,4 +31,19 @@ describe("contentSecurityPolicy", () => {
   it("adds unsafe-eval only in development", () => {
     expect(policy("/", "", true)).toContain("'unsafe-eval'");
   });
+
+  it("allows Cloudflare Turnstile only when it is on", () => {
+    expect(policy("/t/abc")).not.toContain("challenges.cloudflare.com");
+    const csp = contentSecurityPolicy({
+      nonce: "abc123",
+      path: "/t/abc",
+      frameAncestors: "",
+      dev: false,
+      turnstile: true
+    });
+    expect(csp).toContain("script-src 'self' 'nonce-abc123' 'strict-dynamic' https://challenges.cloudflare.com");
+    expect(csp).toContain(
+      "frame-src https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com"
+    );
+  });
 });

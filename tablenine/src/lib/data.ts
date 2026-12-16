@@ -1,7 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import { type ChoiceGroup, type OrderStatus, readChoices } from "@/lib/core";
 import { orderColumns, settingsColumns } from "@/lib/columns";
 import { safeEqual } from "@/lib/crypto";
+import type { PaymentMethod, PaymentStatus } from "@/lib/payments";
 import { serviceClient } from "@/lib/supabase/server";
 
 export { orderColumns, settingsColumns };
@@ -20,6 +22,10 @@ export type Settings = {
   welcome_offer: string;
   welcome_discount_percent: number;
   logo_url: string | null;
+  pay_upi: boolean;
+  upi_id: string | null;
+  upi_name: string;
+  gstin: string | null;
 };
 
 export type Category = { id: string; name: string; position: number };
@@ -56,12 +62,14 @@ export type Order = {
   number: number;
   table_label: string;
   pickup: boolean;
+  /** Set when the guest checked their WhatsApp number. */
+  guest_id: string | null;
   guest_name: string;
   note: string;
   offer_text: string;
   status: OrderStatus;
-  payment_method: "counter" | "online";
-  payment_status: "unpaid" | "pending" | "paid" | "failed" | "refunded";
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
   subtotal_paise: number;
   discount_paise: number;
   tax_paise: number;
@@ -74,14 +82,14 @@ function fail(what: string, error: { message: string } | null): never {
   throw new Error(`Couldn't load ${what}: ${error?.message ?? "no data"}`);
 }
 
-export async function getSettings(): Promise<Settings> {
+export const getSettings = cache(async (): Promise<Settings> => {
   const { data, error } = await serviceClient().from("settings").select(settingsColumns).single();
   if (error || !data) fail("the restaurant settings", error);
   return { ...data, tax_percent: Number(data.tax_percent) };
-}
+});
 
-/** The table a QR code points to, or null for an unknown or switched-off code. */
-export async function getTableByCode(code: string): Promise<DiningTable | null> {
+/** The table a QR code points to, or null for an unknown or switched-off code. Looked up once per request. */
+export const getTableByCode = cache(async (code: string): Promise<DiningTable | null> => {
   if (!/^[0-9a-f]{24}$/.test(code)) return null;
   const { data } = await serviceClient()
     .from("dining_tables")
@@ -89,9 +97,9 @@ export async function getTableByCode(code: string): Promise<DiningTable | null> 
     .eq("code", code)
     .maybeSingle();
   return data?.active ? data : null;
-}
+});
 
-export async function getMenu(): Promise<{ categories: Category[]; items: MenuItem[] }> {
+export const getMenu = cache(async (): Promise<{ categories: Category[]; items: MenuItem[] }> => {
   const client = serviceClient();
   const [categories, items] = await Promise.all([
     client.from("categories").select("id, name, position").order("position").order("name"),
@@ -107,7 +115,7 @@ export async function getMenu(): Promise<{ categories: Category[]; items: MenuIt
     categories: categories.data,
     items: items.data.map((item) => ({ ...item, choices: readChoices(item.choices) }))
   };
-}
+});
 
 /** Whether a token is the one in this order's status link. Looked up by order id, then compared in constant time. */
 export async function checkOrderToken(id: string, token: string): Promise<boolean> {
@@ -116,9 +124,44 @@ export async function checkOrderToken(id: string, token: string): Promise<boolea
   return typeof data?.token === "string" && safeEqual(data.token, token);
 }
 
+const tokenShape = /^[0-9a-f]{32}$/;
+const idShape = /^[0-9a-f-]{36}$/;
+
+/** The token of an order row fetched with `order_access(token)` embedded; the embed is one row or a one-item list. */
+function embeddedToken(row: { order_access?: unknown }): string | null {
+  const access = Array.isArray(row.order_access) ? row.order_access[0] : row.order_access;
+  const token = (access as { token?: unknown } | null | undefined)?.token;
+  return typeof token === "string" ? token : null;
+}
+
+/**
+ * Reads an order and its access token in one query, then compares the token in constant time. The row is only
+ * returned when the token matches, and the token never leaves this function.
+ */
+async function orderWithToken<T extends object>(id: string, token: string, columns: string): Promise<T | null> {
+  if (!idShape.test(id) || !tokenShape.test(token)) return null;
+  const { data } = await serviceClient()
+    .from("orders")
+    .select(`${columns}, order_access(token)`)
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as unknown as { order_access?: unknown };
+  const stored = embeddedToken(row);
+  if (stored === null || !safeEqual(stored, token)) return null;
+  const { order_access: _token, ...rest } = row;
+  return rest as T;
+}
+
 /** A diner's order, only with the token from their own status link. */
 export async function getOrderForDiner(id: string, token: string): Promise<Order | null> {
-  if (!(await checkOrderToken(id, token))) return null;
-  const { data } = await serviceClient().from("orders").select(orderColumns).eq("id", id).maybeSingle();
-  return (data as Order | null) ?? null;
+  return orderWithToken<Order>(id, token, orderColumns);
+}
+
+/** Just the status fields the status page polls for: no items, so a lighter query than the whole order. */
+export async function getOrderStatusForDiner(
+  id: string,
+  token: string
+): Promise<Pick<Order, "status" | "payment_status" | "payment_method"> | null> {
+  return orderWithToken(id, token, "status, payment_status, payment_method");
 }

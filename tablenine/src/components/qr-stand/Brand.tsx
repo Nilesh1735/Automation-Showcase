@@ -23,6 +23,8 @@ export function Brand({ name, logoUrl, size }: { name: string; logoUrl: string |
         src={logoUrl}
         alt={name}
         onError={() => setFailed(true)}
+        decoding="async"
+        referrerPolicy="no-referrer"
         className={`block h-auto w-auto object-contain ${sizes[size].img}`}
       />
     );

@@ -1,0 +1,29 @@
+# Headers for files served straight from Workers Static Assets. These never run the Worker, so the headers in
+# next.config.ts don't reach them. Rules name the static folders only, so they can't touch pages, which keep the
+# headers from next.config.ts and src/proxy.ts. Keep the security headers in step with next.config.ts, and add a
+# rule here for any new folder in public/.
+# https://developers.cloudflare.com/workers/static-assets/headers/
+
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/menu/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+
+/brand/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+
+/favicon.ico
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY

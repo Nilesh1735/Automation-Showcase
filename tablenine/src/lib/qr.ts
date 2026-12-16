@@ -15,3 +15,8 @@ export function tableQrSvg(code: string) {
   }
   return svg;
 }
+
+/** The QR code SVG for a UPI payment link, made fresh for each order's amount. */
+export function upiQrSvg(link: string) {
+  return QRCode.toString(link, { type: "svg", margin: 2, errorCorrectionLevel: "M" });
+}

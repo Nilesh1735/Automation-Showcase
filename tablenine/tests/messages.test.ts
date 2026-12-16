@@ -44,4 +44,18 @@ describe("limitMessage", () => {
     );
     expect(limitMessage("code", "person", 600)).toMatch(/in about 10 minutes, or order without a number/);
   });
+
+  it("says when one QR code or one number hit its limit, without blaming the guest", () => {
+    expect(limitMessage("order", "place", 600)).toMatch(/this QR code came from this Wi-Fi or mobile network/);
+    expect(limitMessage("code", "place", 60)).toMatch(/or order without a number/);
+    expect(limitMessage("verify", "number", 600)).toMatch(/wrong codes for this number/);
+    for (const kind of ["code", "order", "verify", "payment", "sign_in"] as const) {
+      expect(limitMessage(kind, "place", 60)).not.toMatch(/You've/);
+    }
+  });
+
+  it("says plainly when the limit couldn't be checked", () => {
+    expect(limitMessage("code", "busy", 60)).toMatch(/can't send codes just now/);
+    expect(limitMessage("sign_in", "busy", 60)).toMatch(/Sign-in is busy/);
+  });
 });

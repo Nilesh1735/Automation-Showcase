@@ -41,6 +41,25 @@ export function whatsappConfig() {
   };
 }
 
+/**
+ * The approved template for sending a paid bill on WhatsApp, or null when it isn't set up. Off on the showcase
+ * (OTP_MODE=demo), where numbers aren't proven.
+ */
+export function whatsappBillTemplate() {
+  const name = process.env.WHATSAPP_BILL_TEMPLATE;
+  if (!name || otpMode() !== "whatsapp") return null;
+  return { name, language: process.env.WHATSAPP_BILL_TEMPLATE_LANGUAGE || "en" };
+}
+
+/**
+ * The most WhatsApp codes the whole site sends in 24 hours (WHATSAPP_DAILY_CODE_LIMIT, default 300): a ceiling on
+ * what codes can cost. Codes shown on screen in the demo are never counted.
+ */
+export function whatsappDailyCodeLimit() {
+  const value = Number(process.env.WHATSAPP_DAILY_CODE_LIMIT);
+  return Number.isInteger(value) && value > 0 ? value : 300;
+}
+
 export function otpSecret() {
   return required("OTP_SECRET");
 }
