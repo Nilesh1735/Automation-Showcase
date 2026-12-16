@@ -34,6 +34,26 @@ QR ordering for restaurants and cafes. Each client gets its own copy of this app
    - Demo: set `TABLENINE_DEMO=1` and `OTP_MODE=demo`. The code is always `123456`, it is shown on screen, and nothing is sent.
    - Live: set `OTP_MODE=whatsapp` and the `WHATSAPP_` settings. TableNine sends each code itself through Meta's WhatsApp Cloud API, using an approved authentication template with a "Copy code" button (body `{{1}}` is the code). The sending number must be a WhatsApp Business number on the Cloud API; don't register a number that is in use on personal WhatsApp.
 8. Online payment (optional): put Razorpay test keys in `.env.local`. In the Razorpay dashboard add a webhook to `<SITE_URL>/api/razorpay/webhook` with the events `payment.captured` and `payment.failed`, and use its secret as `RAZORPAY_WEBHOOK_SECRET`.
+9. UPI payment (optional): run the `20261216000009_upi_payments.sql` migration, then in Settings, "UPI payments", switch on "Let guests pay by UPI" and enter the restaurant's UPI ID (name@bank), the payee name and, if it has one, its GSTIN. See "UPI payments and bills" below.
+
+## UPI payments and bills
+
+Guests can pay by UPI beside paying at the counter and Razorpay. Each way is switched on in Settings; at least one stays on.
+
+- At checkout, guests choose between large option cards: "Pay at the counter", "Pay now by UPI" (needs a UPI ID in Settings), and "Pay online" (only with Razorpay keys).
+- After a UPI order, the order page shows the amount, a QR code of `upi://pay?pa=<UPI ID>&pn=<payee name>&am=<total>&cu=INR&tn=<name> order <number>` (made on the server), an "Open UPI app" button on phones, and "I've paid". "I've paid" moves the order to pending through a server action that checks the order's access key. The page checks every 4 seconds while it waits, for up to 15 minutes, then every 5 seconds, and stops once the order is complete or cancelled.
+- The kitchen board shows "UPI, not paid yet", or a highlighted "Guest says paid" with "Mark paid". Check the money arrived in your UPI app before marking it paid: TableNine can't see UPI payments. Kitchen staff may mark an unpaid counter order, or an unpaid or pending UPI order, paid; nothing else.
+- Once paid, the guest's page shows "Paid. Thank you." with how they paid; once paid and served (or collected), it shows "Order complete".
+- Every order has a printable bill at `/o/<order id>/bill?k=<access key>`, linked from the order page. With a GSTIN in Settings it is titled "Tax invoice", otherwise "Bill". The tax shows as one line with the tax name from Settings.
+- Guests can share the bill with "Share bill on WhatsApp". Signed-in staff see "Send bill on WhatsApp" on orders where the guest checked their number; it opens WhatsApp on the staff member's phone or computer with a short bill and its link (`/admin/bill-whatsapp/<order id>`, staff only). The public `/staff-view` never shows it.
+
+### Bill on WhatsApp, sent by TableNine (optional)
+
+When an order becomes paid (staff "Mark paid" for counter or UPI orders, or Razorpay's confirmation), TableNine can send the bill link to a guest who checked their WhatsApp number. It runs after the response, so marking paid never waits on it, and it logs only a failure's status, never the number or the message.
+
+1. In the restaurant's WhatsApp Manager, create a Utility template, for example `tablenine_bill`, language `en`, with a body that takes four values in this order: `{{1}}` the restaurant's name, `{{2}}` the order number (like `#012`), `{{3}}` the total (like `₹450.50`), `{{4}}` the bill link. For example: "Thank you for visiting {{1}}. Your bill for order {{2}}, total {{3}}: {{4}}". No buttons.
+2. Once Meta approves it, set `WHATSAPP_BILL_TEMPLATE` to its name and `WHATSAPP_BILL_TEMPLATE_LANGUAGE` to its language code (default `en`).
+3. It needs `OTP_MODE=whatsapp` and the other `WHATSAPP_` settings. Without the template, or with `OTP_MODE=demo`, nothing is sent; staff can still use "Send bill on WhatsApp".
 
 ## WhatsApp for each restaurant
 
@@ -70,6 +90,31 @@ Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every
 ## Security follow-ups
 
 - Content-Security-Policy: set per request in `src/proxy.ts` (built by `src/lib/csp.ts`) with a fresh nonce for scripts. It allows Razorpay Checkout's script and frames and Supabase's live updates; test a real payment once Razorpay keys are added. `next.config.ts` adds HSTS, `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
-- Per-visitor limits are counted in the `visitor_hits` table through the `visitor_take` function (`src/lib/ratelimit.ts`). Codes and orders are counted per browser (a random `tn_browser` cookie: codes 3 a minute and 10 an hour, orders 4 and 20) and per network (an IPv4 address or IPv6 /64: codes 15 and 100, orders 20 and 150), so guests on one cafe Wi-Fi are counted one by one. Staff sign-in is per network (5 and 20). The limiter runs after the cheap checks, refused requests record nothing, and keys are keyed hashes; addresses are not stored and rows older than an hour are deleted.
+- Per-visitor limits are counted in the `visitor_hits` table through the `visitor_take` function (`src/lib/limiter.ts`, `src/lib/ratelimit.ts`). Each kind is counted per browser (a random `tn_browser` cookie), per network (an IPv4 address or IPv6 /64) and per IPv6 /48 at three times the network limit; codes and orders are also counted per table code and network, and code tries per number and network. The numbers are in `visitorLimits`, `paidCodeLimits` and `placeLimits`. The limiter runs after the cheap checks, refused requests record nothing, and keys are keyed hashes; addresses are not stored.
+- If the limiter can't answer within 3 seconds, codes, code tries, staff sign-in and session refreshes are refused ("busy"), because each one costs money or touches Supabase Auth. Orders and payment steps fall back to a small per-server count, so a slow database doesn't stop a restaurant taking orders.
 - `/staff-view` (showcase only, needs `TABLENINE_DEMO=1` and `TABLENINE_STAFF_VIEW=1`): a read-only staff portal with the live kitchen board, menu and table QR codes. Guests show by initial only; notes and phone numbers are never shown.
-- Abuse limits are counted in the database, not exact under heavy parallel load: 3 codes per number and 20 per table every 10 minutes, 200 codes an hour in total, and 8 orders per table every 10 minutes.
+- Abuse limits are counted in the database, not exact under heavy parallel load: per number, 3 codes every 10 minutes (demo) or 1 a minute and 6 a day (WhatsApp); 30 codes per table (90 per counter) every 10 minutes; with WhatsApp only, `WHATSAPP_DAILY_CODE_LIMIT` codes a day for the whole site (default 300); and 15 orders per table (60 per counter) every 10 minutes, not counting cancelled orders.
+- Staff sessions: `src/proxy.ts` touches Supabase Auth only on `/admin` pages (not `/admin/login`). A session cookie that isn't a well-formed Supabase session is deleted with no Auth call. A fresh session is checked against Supabase's signing keys, cached for 10 minutes. A session that needs refreshing is refreshed only within the per-network refresh limit. Server actions never refresh a session.
+- Server actions from another site get a 403 and bodies over 64 KB a 413 from the proxy; `next.config.ts` also caps action bodies at 64 KB. The Razorpay webhook refuses requests without a signature header or over 64 KB before reading the rest.
+
+## Abuse protection setup
+
+1. Apply `supabase/migrations/20261216000010_dos_hardening.sql` before deploying the code that needs it. The new code uses limiter kinds (`verify`, `payment`, `refresh`) that the old database refuses, which would turn code checks and staff session refreshes into "busy". The old code keeps working on the new database. The migration:
+   - adds those kinds, and gives `visitor_take` a 2 second lock timeout, argument checks, a per-day window, and a small, bounded delete of rows older than 25 hours on about 1 call in 50;
+   - allows 15 tries per code;
+   - adds `tablenine_cleanup()`, callable only with the secret key, which deletes limiter rows older than 25 hours and code records older than 2 days;
+   - removes table access the publishable key never uses: all of it for signed-out visitors, and the writes signed-in staff never make.
+2. Schedule the cleanup (optional; `visitor_take` already trims as it goes). In Supabase, Database, Extensions, enable `pg_cron`, then in the SQL editor:
+
+   ```sql
+   select cron.schedule('tablenine-cleanup', '*/10 * * * *', $$select public.tablenine_cleanup()$$);
+   ```
+
+3. Turnstile (optional). In Cloudflare, Turnstile, add a widget for the site's hostname in Managed mode. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` on the Worker (both as secrets is fine; the site key is read on the server). With both set, "Send code", "Place order" and staff sign-in need a passing check, the widget shows only when Cloudflare wants an interaction, and the Content-Security-Policy allows `challenges.cloudflare.com`. With either missing, nothing changes. If Cloudflare's check can't be reached, codes and sign-in are refused and orders go through.
+4. `WHATSAPP_DAILY_CODE_LIMIT` (WhatsApp only): set it near the number of codes a busy day needs; above it, guests are asked to order at the counter and the server logs that the daily ceiling was reached.
+5. Supabase dashboard (verify each name in the dashboard):
+   - Authentication, Rate Limits: raise the token refresh and sign-in limits. Every Auth call comes from the Worker's few Cloudflare addresses, so Supabase's per-address limits are shared by all staff and by anyone sending junk.
+   - Authentication, Attack Protection, CAPTCHA: leave off. TableNine signs staff in on the server, which doesn't pass a CAPTCHA token to Supabase; turning it on would stop sign-in. Use the Turnstile setting above instead.
+   - Realtime, Settings, "Allow public access": leave on for now. Turning it off needs private channels and a policy on `realtime.messages`, which this code doesn't have yet.
+   - Keep the spend cap on.
+6. Cloudflare dashboard (verify each option on your plan): a rate-limiting rule for POST requests (excluding `/api/razorpay/webhook`) per IP, for example 8 in 10 seconds; a custom rule that blocks POST outside `/t/`, `/o/`, `/admin` and `/api/`; Bot Fight Mode is best left off, because it can challenge Razorpay's webhook and the free plan can't exempt a path; and a billing notification on Workers usage.

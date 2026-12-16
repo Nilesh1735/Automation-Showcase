@@ -7,6 +7,9 @@ const TILT = 10;
 const THICK = 4;
 const VIEW_YAW = -16;
 const SWAY = 6;
+const SWAY_RATE = 0.9;
+/** The idle sway runs three slow cycles after the stand settles, then stops so the page sits still. */
+const SWAY_SECONDS = (3 * 2 * Math.PI) / SWAY_RATE;
 const DEG_PER_PX = 0.6;
 const RATIO = 125 / 90;
 
@@ -100,7 +103,7 @@ type Motion = {
   startAngle: number;
   samples: { x: number; t: number }[];
   sway: number;
-  time: number;
+  idle: number;
   last: number;
   raf: number;
   visible: boolean;
@@ -122,7 +125,7 @@ export function StandModel({ front, back }: { front: ReactNode; back: ReactNode 
     startAngle: 0,
     samples: [],
     sway: 0,
-    time: 0,
+    idle: 0,
     last: 0,
     raf: 0,
     visible: false,
@@ -139,7 +142,6 @@ export function StandModel({ front, back }: { front: ReactNode; back: ReactNode 
       const s = m.current;
       const dt = Math.min(0.032, (now - s.last) / 1000);
       s.last = now;
-      s.time += dt;
       if (!s.drag) {
         const k = 130;
         const c = 2 * Math.sqrt(k) * 0.6;
@@ -151,12 +153,16 @@ export function StandModel({ front, back }: { front: ReactNode; back: ReactNode 
         s.angle = s.target;
         s.vel = 0;
       }
-      s.sway += ((!s.reduced && settled ? 1 : 0) - s.sway) * Math.min(1, dt * 2);
-      paint(s.sway * SWAY * Math.sin(s.time * 0.9));
-      if (settled && s.reduced) {
+      s.idle = settled ? s.idle + dt : 0;
+      const swaying = !s.reduced && settled && s.idle < SWAY_SECONDS;
+      s.sway += ((swaying ? 1 : 0) - s.sway) * Math.min(1, dt * 2);
+      if (settled && !swaying && s.sway < 0.002) {
+        s.sway = 0;
+        paint(0);
         s.raf = 0;
         return;
       }
+      paint(s.sway * SWAY * Math.sin(s.idle * SWAY_RATE));
       s.raf = requestAnimationFrame(frame);
     },
     [paint]

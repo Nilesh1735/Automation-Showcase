@@ -4,6 +4,7 @@ import { Bell, BellOff, ChevronDown, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VegMark } from "@/components/VegMark";
 import {
+  choiceLines,
   finishedName,
   formatPaise,
   nextStatus,
@@ -14,8 +15,10 @@ import {
 } from "@/lib/core";
 import { orderColumns } from "@/lib/columns";
 import type { Order } from "@/lib/data";
+import { staffCanMarkPaid, staffPaymentText, type Tone } from "@/lib/payments";
 import { browserClient } from "@/lib/supabase/browser";
 import { markPaidAction, setAcceptingOrdersAction, setOrderStatusAction } from "../../actions";
+import { mergeChanged } from "./merge";
 import { startOfTodayIST } from "./today";
 
 type Props = {
@@ -39,6 +42,13 @@ const actionLabel: Partial<Record<OrderStatus, string>> = {
 };
 
 const soundKey = "tablenine.orderSound";
+/** Live updates that arrive together are fetched together: after 1.5 s of quiet, and at most 3 s after the first. */
+const coalesceMs = 1500;
+const maxWaitMs = 3000;
+/** More changed orders than this at once, and the whole day is fetched instead. */
+const maxChangedFetch = 25;
+/** While live updates work, the full list is fetched only every 2 minutes as a safety net. */
+const livePollMs = 120_000;
 
 function playChime(context: AudioContext) {
   const start = context.currentTime;
@@ -141,9 +151,14 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
     }
   }, []);
 
+  const lastFull = useRef(0);
+  const changed = useRef(new Set<string>());
+
   const refresh = useCallback(async () => {
     if (pending.current > 0) return;
     const id = ++requestId.current;
+    changed.current.clear();
+    lastFull.current = Date.now();
     let data: unknown[] | null = null;
     let failed = false;
     try {
@@ -173,25 +188,82 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
     if (fresh.length > 0) announce(fresh);
   }, [announce]);
 
+  /** Fetches only the orders that live updates said changed, and merges them in. */
+  const refreshChanged = useCallback(async () => {
+    const ids = [...changed.current];
+    if (ids.length === 0 || pending.current > 0) return;
+    if (ids.length > maxChangedFetch) return refresh();
+    changed.current.clear();
+    const fullBefore = requestId.current;
+    const requeue = () => {
+      for (const orderId of ids) changed.current.add(orderId);
+    };
+    let rows: Order[] | null = null;
+    try {
+      const result = await browserClient().from("orders").select(orderColumns).in("id", ids);
+      rows = result.error ? null : (result.data as unknown as Order[] | null);
+    } catch {
+      rows = null;
+    }
+    if (requestId.current !== fullBefore) return;
+    if (!rows) {
+      requeue();
+      setLink("down");
+      return;
+    }
+    if (pending.current > 0) return requeue();
+    setLink("live");
+    setLastOk(new Date());
+    const today = startOfTodayIST();
+    const fresh = rows.filter(
+      (order) => !known.current.has(order.id) && Date.parse(order.created_at) >= Date.parse(today)
+    );
+    for (const order of rows) known.current.add(order.id);
+    setOrders((list) => mergeChanged(list, ids, rows ?? [], today));
+    setNow(Date.now());
+    if (fresh.length > 0) announce(fresh);
+  }, [announce, refresh]);
+
   useEffect(() => {
     const supabase = browserClient();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
+    let firstAt = 0;
+    let full = false;
+    let subscribed = false;
+    const schedule = (orderId?: unknown) => {
+      if (typeof orderId === "string") changed.current.add(orderId);
+      else full = true;
       clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), 600);
+      firstAt ||= Date.now();
+      const wait = Math.max(0, Math.min(coalesceMs, firstAt + maxWaitMs - Date.now()));
+      timer = setTimeout(() => {
+        firstAt = 0;
+        const runFull = full;
+        full = false;
+        void (runFull ? refresh() : refreshChanged());
+      }, wait);
     };
     const channel = supabase
       .channel("kitchen-orders")
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, schedule)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "orders" },
+        (payload: { new?: { id?: unknown }; old?: { id?: unknown } }) => schedule(payload.new?.id ?? payload.old?.id)
+      )
       .subscribe((status: string) => {
+        subscribed = status === "SUBSCRIBED";
         if (status === "SUBSCRIBED") {
           setLink("live");
           schedule();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setLink("down");
       });
-    const poll = window.setInterval(() => void refresh(), 30_000);
+    const poll = window.setInterval(() => {
+      if (Date.now() - lastFull.current >= (subscribed ? livePollMs : 30_000)) void refresh();
+    }, 30_000);
     const tick = window.setInterval(() => setNow(Date.now()), 30_000);
-    const onFocus = () => void refresh();
+    const onFocus = () => {
+      if (Date.now() - lastFull.current >= 10_000) void refresh();
+    };
     window.addEventListener("focus", onFocus);
     return () => {
       clearTimeout(timer);
@@ -200,7 +272,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
       window.removeEventListener("focus", onFocus);
       void supabase.removeChannel(channel);
     };
-  }, [refresh]);
+  }, [refresh, refreshChanged]);
 
   function toggleSound() {
     const turnOn = !sound;
@@ -245,7 +317,12 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
   };
   const cancel = (order: Order) =>
     void change(order, { status: "cancelled" }, () => setOrderStatusAction(order.id, "cancelled"));
-  const markPaid = (order: Order) => void change(order, { payment_status: "paid" }, () => markPaidAction(order.id));
+  const markPaid = (order: Order, inCash = false) =>
+    void change(
+      order,
+      inCash ? { payment_status: "paid", payment_method: "counter" } : { payment_status: "paid" },
+      () => markPaidAction(order.id, inCash)
+    );
 
   async function togglePause() {
     const next = !accepting;
@@ -263,9 +340,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
   const live = orders.filter((order) => order.status !== "cancelled");
   const inKitchen = orders.filter((order) => order.status === "placed" || order.status === "preparing").length;
   const sales = live.reduce((sum, order) => sum + order.total_paise, 0);
-  const unpaid = orders.filter(
-    (order) => order.payment_method === "counter" && order.payment_status !== "paid" && order.status !== "cancelled"
-  ).length;
+  const unpaid = orders.filter(staffCanMarkPaid).length;
   const finished = orders.filter((order) => order.status === "served" || order.status === "cancelled");
 
   return (
@@ -319,7 +394,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
         <Stat label="Orders today" value={String(orders.length)} />
         <Stat label="In the kitchen now" value={String(inKitchen)} />
         <Stat label="Sales today" value={formatPaise(sales)} />
-        <Stat label="Unpaid at counter" value={String(unpaid)} />
+        <Stat label="Not paid yet" value={String(unpaid)} />
       </dl>
 
       <div aria-live="polite" role="status" className="sr-only">
@@ -362,6 +437,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
                         onAdvance={advance}
                         onCancel={cancel}
                         onPaid={markPaid}
+                        canSendBill={canPause}
                       />
                     ))
                   )}
@@ -379,7 +455,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
                 className="flex min-h-11 w-full items-center gap-2 text-left"
               >
                 <ChevronDown className={`size-4 transition-transform ${showDone ? "" : "-rotate-90"}`} aria-hidden />
-                Served and cancelled today
+                Served, collected or cancelled today
                 <span className="chip">{finished.length}</span>
               </button>
             </h2>
@@ -399,6 +475,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
                       onAdvance={advance}
                       onCancel={cancel}
                       onPaid={markPaid}
+                      canSendBill={canPause}
                     />
                   ))
                 )}
@@ -420,48 +497,39 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
+const chipTone: Record<Tone, string> = {
+  paid: "bg-green-50 text-veg border-green-200",
+  waiting: "bg-amber-50 text-amber-900 border-amber-300",
+  alert: "bg-red-50 text-nonveg border-red-200",
+  plain: ""
+};
+
 function paymentChip(order: Order) {
-  if (order.payment_status === "paid")
-    return {
-      text: "Paid online",
-      tone: "bg-green-50 text-veg border-green-200"
-    };
-  if (order.payment_status === "failed")
-    return {
-      text: "Payment failed",
-      tone: "bg-red-50 text-nonveg border-red-200"
-    };
-  if (order.payment_status === "refunded") return { text: "Refunded", tone: "" };
-  if (order.payment_method === "online")
-    return {
-      text: "Payment pending",
-      tone: "bg-amber-50 text-amber-900 border-amber-300"
-    };
-  return {
-    text: "Counter, unpaid",
-    tone: "bg-amber-50 text-amber-900 border-amber-300"
-  };
+  const { text, tone } = staffPaymentText(order);
+  return { text, tone: chipTone[tone] };
 }
 
 type CardProps = {
   order: Order;
+  canSendBill: boolean;
   now: number;
   flash: boolean;
   busy: boolean;
   error: string | undefined;
   onAdvance: (order: Order) => void;
   onCancel: (order: Order) => void;
-  onPaid: (order: Order) => void;
+  onPaid: (order: Order, inCash?: boolean) => void;
 };
 
-function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid }: CardProps) {
+function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid, canSendBill }: CardProps) {
   const [confirming, setConfirming] = useState(false);
   const next = nextStatus(order.status);
   const closed = order.status === "served" || order.status === "cancelled";
   const minutes = Math.max(0, Math.floor((now - new Date(order.created_at).getTime()) / 60_000));
   const payment = paymentChip(order);
-  const counterUnpaid =
-    order.payment_method === "counter" && order.payment_status !== "paid" && order.status !== "cancelled";
+  const canMarkPaid = staffCanMarkPaid(order);
+  const byUpi = canMarkPaid && order.payment_method === "upi";
+  const guestSaysPaid = byUpi && order.payment_status === "pending";
 
   return (
     <article
@@ -474,7 +542,7 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
             {orderLabel(order.number)}{" "}
             <span className="font-semibold text-muted">{placeName(order.table_label, order.pickup)}</span>
           </p>
-          {order.pickup && <p className="text-sm font-semibold text-accent">Pickup at the counter</p>}
+          {order.pickup && <p className="text-sm font-semibold text-accent">Pickup. The guest collects it.</p>}
           {order.guest_name && <p className="truncate text-sm text-muted">{order.guest_name}</p>}
         </div>
         <p className="shrink-0 text-sm font-medium tabular-nums text-muted">
@@ -492,7 +560,11 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
             <VegMark veg={item.veg} className="mt-1" />
             <span className="min-w-0 flex-1 break-words">
               {item.name}
-              {item.choices && <span className="block text-sm font-semibold text-ink/80">{item.choices}</span>}
+              {choiceLines(item.choices).map((line) => (
+                <span key={line} className="block text-sm font-semibold text-ink/80">
+                  {line}
+                </span>
+              ))}
             </span>
             <span className="font-semibold tabular-nums">x {item.quantity}</span>
           </li>
@@ -506,8 +578,32 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
         </p>
       )}
 
+      {guestSaysPaid ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-100 px-3 py-2 ring-2 ring-amber-400">
+          <p className="min-w-0 flex-1 text-sm font-bold text-amber-950">
+            Guest says paid {formatPaise(order.total_paise)} by UPI. Check your UPI app
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onPaid(order)}
+            className="btn btn-ink btn-small min-h-11"
+          >
+            Mark paid
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onPaid(order, true)}
+            className="btn btn-ghost btn-small min-h-11"
+          >
+            Paid in cash
+          </button>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`chip ${payment.tone}`}>{payment.text}</span>
+        {!guestSaysPaid && <span className={`chip ${payment.tone}`}>{payment.text}</span>}
         {order.offer_text && <span className="chip">{order.offer_text}</span>}
         <span className="ml-auto text-base font-bold tabular-nums">{formatPaise(order.total_paise)}</span>
       </div>
@@ -545,10 +641,25 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
               {next === "served" && order.pickup ? "Mark collected" : actionLabel[next]}
             </button>
           )}
-          {counterUnpaid && (
+          {canMarkPaid && !guestSaysPaid && (
             <button type="button" disabled={busy} onClick={() => onPaid(order)} className="btn btn-ghost">
-              Mark paid
+              {byUpi ? "Paid by UPI" : "Mark paid"}
             </button>
+          )}
+          {byUpi && !guestSaysPaid && (
+            <button type="button" disabled={busy} onClick={() => onPaid(order, true)} className="btn btn-ghost">
+              Paid in cash
+            </button>
+          )}
+          {canSendBill && order.guest_id && order.status !== "cancelled" && (
+            <a
+              href={`/admin/bill-whatsapp/${order.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-ghost btn-small min-h-11"
+            >
+              Send bill on WhatsApp
+            </a>
           )}
           {!closed && (
             <button

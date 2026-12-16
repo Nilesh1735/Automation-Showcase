@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   type ChoiceGroup,
   cartLineKey,
+  choiceLines,
   choicesToText,
+  columnNames,
+  fitText,
+  maxChoicesLength,
   finishedName,
   maxChoiceGroups,
   maxChoiceOptions,
@@ -306,7 +310,11 @@ describe("resolveChoices", () => {
   });
 
   it("allows skipping optional and any groups", () => {
-    expect(resolveChoices(groups, [pick("Size", "Regular")])).toEqual({ extra: 0, summary: "Regular", key: "0.0" });
+    expect(resolveChoices(groups, [pick("Size", "Regular")])).toEqual({
+      extra: 0,
+      summary: "Size: Regular",
+      key: "0.0"
+    });
   });
 
   it("sums extras across groups", () => {
@@ -317,7 +325,7 @@ describe("resolveChoices", () => {
       pick("Extras", "Syrup")
     ]);
     expect(result?.extra).toBe(4000 + 2500 + 2000 + 1500);
-    expect(result?.summary).toBe("Large, Soy, Shot, Syrup");
+    expect(result?.summary).toBe("Size: Large · Milk: Soy · Extras: Shot, Syrup");
   });
 
   it("rejects two picks in a pick-one group", () => {
@@ -332,7 +340,7 @@ describe("resolveChoices", () => {
       pick("Extras", "Syrup"),
       pick("Extras", "Cream")
     ]);
-    expect(result?.summary).toBe("Regular, Shot, Syrup, Cream");
+    expect(result?.summary).toBe("Size: Regular · Extras: Shot, Syrup, Cream");
   });
 
   it("rejects an unknown group or option", () => {
@@ -348,7 +356,7 @@ describe("resolveChoices", () => {
 
   it("does not double count the same pick sent twice", () => {
     const result = resolveChoices(groups, [pick("Size", "Large"), pick("Size", "Large")]);
-    expect(result).toEqual({ extra: 4000, summary: "Large", key: "0.1" });
+    expect(result).toEqual({ extra: 4000, summary: "Size: Large", key: "0.1" });
   });
 
   it("gives the same summary, extra and key whatever the order of picks", () => {
@@ -419,7 +427,7 @@ describe("priceCart with choices", () => {
         veg: true,
         unit_price_paise: 15000 + 4000 + 3000,
         quantity: 2,
-        choices: "Large, Oat"
+        choices: "Size: Large · Milk: Oat"
       }
     ]);
     expect(priced.subtotal).toBe(22000 * 2);
@@ -461,7 +469,7 @@ describe("priceCart with choices", () => {
     expect(priced.lines[0]?.quantity).toBe(3);
   });
 
-  it("merges plain dishes and caps merged quantity at 50", () => {
+  it("merges plain dishes without cutting them, and counts the units", () => {
     const priced = priceCart(
       [
         { itemId: "cake", quantity: 30 },
@@ -470,7 +478,8 @@ describe("priceCart with choices", () => {
       menu,
       0
     );
-    expect(priced.lines).toEqual([expect.objectContaining({ menu_item_id: "cake", quantity: 50, choices: "" })]);
+    expect(priced.lines).toEqual([expect.objectContaining({ menu_item_id: "cake", quantity: 60, choices: "" })]);
+    expect(priced.units).toBe(60);
   });
 
   it("reports a dish whose choices no longer fit in changed, once, and drops its lines", () => {
@@ -486,7 +495,7 @@ describe("priceCart with choices", () => {
     );
     expect(priced.changed).toEqual(["Latte"]);
     expect(priced.lines.map((l) => l.menu_item_id)).toEqual(["latte", "cake"]);
-    expect(priced.lines[0]?.choices).toBe("Regular");
+    expect(priced.lines[0]?.choices).toBe("Size: Regular");
   });
 
   it("reports picks sent for a dish that has no choices as changed", () => {
@@ -540,7 +549,8 @@ describe("priceCart with choices", () => {
 describe("pickup wording", () => {
   it("pickupStatus covers every status and only changes ready and served", () => {
     expect(Object.keys(pickupStatus).sort()).toEqual([...orderStatuses].sort());
-    expect(pickupStatus.ready).toMatch(/collect it at the counter/);
+    expect(pickupStatus.ready).toMatch(/collect it/);
+    expect(pickupStatus.ready).not.toMatch(/counter/i);
     expect(pickupStatus.served).toBe("Collected. Enjoy!");
     for (const status of ["placed", "preparing", "cancelled"] as const)
       expect(pickupStatus[status]).toBe(dinerStatus[status]);
@@ -562,19 +572,104 @@ describe("pickup wording", () => {
 
 describe("pickup-aware limits", () => {
   it("allows a pickup point more orders than a table", () => {
-    expect(tableOrderLimitReached(8, false)).toBe(true);
-    expect(tableOrderLimitReached(8, true)).toBe(false);
-    expect(tableOrderLimitReached(7)).toBe(false);
-    expect(tableOrderLimitReached(39, true)).toBe(false);
-    expect(tableOrderLimitReached(40, true)).toBe(true);
+    expect(tableOrderLimitReached(15, false)).toBe(true);
+    expect(tableOrderLimitReached(15, true)).toBe(false);
+    expect(tableOrderLimitReached(14)).toBe(false);
+    expect(tableOrderLimitReached(119, true)).toBe(false);
+    expect(tableOrderLimitReached(120, true)).toBe(true);
   });
 
   it("allows a pickup point more codes than a table (behaviour only, not wording)", () => {
-    const counts = { phone: 1, table: 30, site: 1 };
-    expect(codeLimitError(counts, false)).not.toBeNull();
-    expect(codeLimitError(counts, true)).toBeNull();
-    expect(codeLimitError({ ...counts, table: 61 }, true)).not.toBeNull();
-    expect(codeLimitError({ phone: 1, table: 20, site: 1 })).toBeNull();
-    expect(codeLimitError({ phone: 1, table: 21, site: 1 })).not.toBeNull();
+    const counts = { phone: 1, table: 31, site: 1 };
+    expect(codeLimitError(counts, { pickup: false })).not.toBeNull();
+    expect(codeLimitError(counts, { pickup: true })).toBeNull();
+    expect(codeLimitError({ ...counts, table: 151 }, { pickup: true })).not.toBeNull();
+    expect(codeLimitError({ phone: 1, table: 30, site: 1 })).toBeNull();
+    expect(codeLimitError({ phone: 1, table: 31, site: 1 })).not.toBeNull();
+  });
+});
+
+describe("choice summaries for the kitchen", () => {
+  const pick = (group: string, option: string) => ({ group, option });
+  const cafe: ChoiceGroup[] = [
+    {
+      name: "Size",
+      pick: "one",
+      required: true,
+      options: [
+        { name: "Regular", price_paise: 0 },
+        { name: "Large", price_paise: 4000 }
+      ]
+    },
+    {
+      name: "Milk",
+      pick: "one",
+      required: true,
+      options: [
+        { name: "Regular", price_paise: 0 },
+        { name: "Oat", price_paise: 3000 }
+      ]
+    },
+    { name: "Extras", pick: "any", required: false, options: [{ name: "Extra shot", price_paise: 3000 }] }
+  ];
+
+  it("names each group, so options that repeat across groups stay clear", () => {
+    const result = resolveChoices(cafe, [
+      pick("Size", "Regular"),
+      pick("Milk", "Regular"),
+      pick("Extras", "Extra shot")
+    ]);
+    expect(result?.summary).toBe("Size: Regular · Milk: Regular · Extras: Extra shot");
+  });
+
+  it("leaves out groups with nothing picked", () => {
+    expect(resolveChoices(cafe, [pick("Size", "Large"), pick("Milk", "Oat")])?.summary).toBe("Size: Large · Milk: Oat");
+  });
+
+  it("splits a summary back into one line per group for tickets", () => {
+    expect(choiceLines("Size: Regular · Milk: Regular · Extras: Extra shot, Caramel")).toEqual([
+      "Size: Regular",
+      "Milk: Regular",
+      "Extras: Extra shot, Caramel"
+    ]);
+    expect(choiceLines("")).toEqual([]);
+    expect(choiceLines("Regular, Regular")).toEqual(["Regular, Regular"]);
+  });
+
+  it("never goes past what an order line can store, however many options are picked", () => {
+    const long = (n: number) => `${String(n).padStart(2, "0")} ${"x".repeat(37)}`;
+    const huge: ChoiceGroup[] = Array.from({ length: maxChoiceGroups }, (_, g) => ({
+      name: `Group ${g} ${"g".repeat(30)}`,
+      pick: "any" as const,
+      required: false,
+      options: Array.from({ length: maxChoiceOptions }, (_, o) => ({ name: long(o), price_paise: 100 }))
+    }));
+    const picks = huge.flatMap((group) => group.options.map((option) => pick(group.name, option.name)));
+    const result = resolveChoices(huge, picks);
+    expect(result).not.toBeNull();
+    expect(Array.from(result?.summary ?? "").length).toBeLessThanOrEqual(maxChoicesLength);
+    expect(result?.summary.endsWith("…")).toBe(true);
+    expect(result?.extra).toBe(maxChoiceGroups * maxChoiceOptions * 100);
+    const priced = priceCart(
+      [{ itemId: "big", quantity: 1, choices: picks }],
+      [{ id: "big", name: "Big", veg: true, price_paise: 100, available: true, choices: huge }],
+      0
+    );
+    expect(priced.changed).toEqual([]);
+    expect(Array.from(priced.lines[0]?.choices ?? "").length).toBeLessThanOrEqual(maxChoicesLength);
+  });
+
+  it("fitText keeps short text, and cuts long text at a whole character", () => {
+    expect(fitText("Size: Large", 300)).toBe("Size: Large");
+    expect(fitText("abcdef", 6)).toBe("abcdef");
+    expect(fitText("abcdefg", 6)).toBe("abcde…");
+    const cut = fitText(`${"a".repeat(3)}👨‍👩‍👧`, 5);
+    expect(cut).toBe("aaa…");
+    expect(Array.from(cut).length).toBeLessThanOrEqual(5);
+  });
+
+  it("heads the board's last column for both served and collected orders", () => {
+    expect(columnNames.served).toBe("Served or collected");
+    expect(columnNames.placed).toBe(statusNames.placed);
   });
 });

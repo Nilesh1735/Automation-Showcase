@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
@@ -12,10 +13,15 @@ import {
   parseRupees,
   placeName
 } from "@/lib/core";
+import { supabaseUrl } from "@/lib/env";
 import { requireManager, requireOwner, requireStaff } from "@/lib/staff";
+import { readStaffSession } from "@/lib/staff-session";
+import { turnstileRefusal } from "@/lib/turnstile";
 import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
+import { sendBillWhenPaid } from "@/lib/bill";
 import { limitMessage } from "@/lib/messages";
-import { takeVisitorHit } from "@/lib/ratelimit";
+import { hasAWayToPay, parseUpiSettings } from "@/lib/payment-settings";
+import { requestIp, takeVisitorHit } from "@/lib/ratelimit";
 
 // Staff actions. Each one checks who is signed in, and runs as that person so the database's policies apply too.
 
@@ -25,17 +31,33 @@ function failed(message = "That didn't save. Please try again."): FormState {
   return { error: message };
 }
 
+/** The position after the highest one in a list, so a new dish, section or table goes to the end. */
+function afterLast(result: { data: { position: number }[] | null }) {
+  return (result.data?.[0]?.position ?? 0) + 1;
+}
+
 /* Sign-in -------------------------------------------------------------------------------------------------------- */
 
+/** An email address can't be longer than this; anything longer is refused before any other work. */
+const maxEmailLength = 254;
+const maxPasswordLength = 200;
+
 export async function signInAction(_state: FormState, form: FormData): Promise<FormState> {
-  const email = cleanText(form.get("email"), 200).toLowerCase();
-  const password = String(form.get("password") ?? "").slice(0, 200);
-  if (!email || !password) return failed("Enter your email and password.");
+  const rawEmail = form.get("email");
+  const rawPassword = form.get("password");
+  if (typeof rawEmail !== "string" || typeof rawPassword !== "string" || !rawEmail || !rawPassword)
+    return failed("Enter your email and password.");
+  if (rawEmail.length > maxEmailLength) return failed("Enter a valid email address.");
+  if (rawPassword.length > maxPasswordLength) return failed("That email and password don't match.");
+  const email = cleanText(rawEmail, maxEmailLength).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return failed("Enter a valid email address.");
+  const human = await turnstileRefusal(form.get("cf-turnstile-response"), "sign_in", await requestIp(), false);
+  if (human) return failed(human);
   const pass = await takeVisitorHit("sign_in");
   if (!pass.ok) return failed(limitMessage("sign_in", pass.scope, pass.retryAfterSeconds));
   const supabase = await staffClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { error } = await supabase.auth.signInWithPassword({ email, password: rawPassword });
+  if (error?.status === 429) return failed("Sign-in is busy. Please try again in a few minutes.");
   if (error) {
     // Wrong details come back as a 400. Anything else (Supabase down, a wrong key, no connection) isn't the
     // person's fault, so say so and log the reason, never the email or password.
@@ -48,9 +70,20 @@ export async function signInAction(_state: FormState, form: FormData): Promise<F
   redirect("/admin/orders");
 }
 
+/**
+ * Ends the session. Supabase Auth is told whenever the cookie holds a session (fresh or due for refresh), so a stolen
+ * refresh token dies with it; a junk cookie costs no Auth call. The cookie is cleared either way.
+ */
 export async function signOutAction() {
   const supabase = await staffClient();
-  await supabase.auth.signOut();
+  const store = await cookies();
+  const session = readStaffSession(store.getAll(), supabaseUrl());
+  if (session.state === "fresh" || session.state === "stale") {
+    try {
+      await supabase.auth.signOut();
+    } catch {}
+  }
+  for (const name of session.cookies) store.delete(name);
   redirect("/admin/login");
 }
 
@@ -84,16 +117,22 @@ export async function setOrderStatusAction(orderId: string, status: string) {
   return error ? failed() : { error: "" };
 }
 
-export async function markPaidAction(orderId: string) {
+/** `inCash` records a UPI order the guest paid in cash at the counter as a counter payment. */
+export async function markPaidAction(orderId: string, inCash = false) {
   await requireStaff();
   if (!z.uuid().safeParse(orderId).success) return failed();
   const supabase = await staffClient();
-  const { error } = await supabase
+  const update = supabase
     .from("orders")
-    .update({ payment_status: "paid" })
-    .eq("id", orderId)
-    .in("payment_status", ["unpaid", "pending", "failed"]);
-  return error ? failed() : { error: "" };
+    .update(inCash === true ? { payment_status: "paid", payment_method: "counter" } : { payment_status: "paid" })
+    .eq("id", orderId);
+  const { data, error } = await (inCash === true
+    ? update.eq("payment_method", "upi").in("payment_status", ["unpaid", "pending"])
+    : update.in("payment_status", ["unpaid", "pending", "failed"])
+  ).select("id");
+  if (error) return failed();
+  if (data && data.length > 0) sendBillWhenPaid(orderId);
+  return { error: "" };
 }
 
 /* Menu ----------------------------------------------------------------------------------------------------------- */
@@ -137,7 +176,17 @@ export async function saveItemAction(_state: FormState, form: FormData): Promise
   const supabase = await staffClient();
   const { error } = id
     ? await supabase.from("menu_items").update(values).eq("id", id)
-    : await supabase.from("menu_items").insert({ ...values, position: Date.now() % 1_000_000 });
+    : await supabase.from("menu_items").insert({
+        ...values,
+        position: afterLast(
+          await supabase
+            .from("menu_items")
+            .select("position")
+            .eq("category_id", categoryId)
+            .order("position", { ascending: false })
+            .limit(1)
+        )
+      });
   revalidatePath("/admin/menu");
   return error ? failed() : { error: "", done: id ? "Saved." : `${name} added.` };
 }
@@ -159,7 +208,12 @@ export async function saveCategoryAction(_state: FormState, form: FormData): Pro
   const supabase = await staffClient();
   const { error } = id
     ? await supabase.from("categories").update({ name }).eq("id", id)
-    : await supabase.from("categories").insert({ name, position: Date.now() % 1_000_000 });
+    : await supabase.from("categories").insert({
+        name,
+        position: afterLast(
+          await supabase.from("categories").select("position").order("position", { ascending: false }).limit(1)
+        )
+      });
   revalidatePath("/admin/menu");
   return error ? failed() : { error: "", done: id ? "Saved." : `${name} added.` };
 }
@@ -182,7 +236,8 @@ export async function addTableAction(_state: FormState, form: FormData): Promise
   if (!label)
     return failed(pickup ? "Give the pickup point a name, like Counter." : "Give the table a name or number.");
   const supabase = await staffClient();
-  const { error } = await supabase.from("dining_tables").insert({ label, pickup, position: Date.now() % 1_000_000 });
+  const last = await supabase.from("dining_tables").select("position").order("position", { ascending: false }).limit(1);
+  const { error } = await supabase.from("dining_tables").insert({ label, pickup, position: afterLast(last) });
   revalidatePath("/admin/tables");
   if (error?.code === "23505") return failed(`There's already a table or counter called ${label}.`);
   return error ? failed() : { error: "", done: `${placeName(label, pickup)} added.` };
@@ -263,6 +318,13 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
   const discount = Number(form.get("welcome_discount_percent"));
   const logo = logoSchema.safeParse(String(form.get("logo_url") ?? "").trim());
   if (!logo.success) return failed("Use a logo link that starts with https://, or leave it empty.");
+  const upi = parseUpiSettings({
+    pay_upi: form.get("pay_upi") === "on",
+    upi_id: String(form.get("upi_id") ?? "").slice(0, 200),
+    upi_name: cleanText(form.get("upi_name"), 60),
+    gstin: String(form.get("gstin") ?? "").slice(0, 40)
+  });
+  if (!upi.ok) return failed(upi.error);
   const values = {
     restaurant_name: cleanText(form.get("restaurant_name"), 80),
     tagline: cleanText(form.get("tagline"), 140),
@@ -276,10 +338,11 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     welcome_offer_enabled: form.get("welcome_offer_enabled") === "on",
     welcome_offer: cleanText(form.get("welcome_offer"), 120) || "10% off your first order",
     welcome_discount_percent: Number.isFinite(discount) ? Math.min(50, Math.max(0, Math.round(discount))) : 0,
-    logo_url: logo.data || null
+    logo_url: logo.data || null,
+    ...upi.value
   };
   if (!values.restaurant_name) return failed("Enter the name guests know you by.");
-  if (!values.pay_at_counter && !values.pay_online) return failed("Keep at least one way to pay switched on.");
+  if (!hasAWayToPay(values)) return failed("Keep at least one way to pay switched on.");
   const supabase = await staffClient();
   const { error } = await supabase.from("settings").update(values).eq("id", true);
   revalidatePath("/admin", "layout");

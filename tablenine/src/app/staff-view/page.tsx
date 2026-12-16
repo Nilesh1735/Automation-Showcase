@@ -3,9 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Logo } from "@/components/Logo";
-import { formatPaise, type OrderStatus, placeName, statusNames } from "@/lib/core";
+import { choiceLines, columnNames, formatPaise, type OrderStatus, placeName } from "@/lib/core";
 import { type DiningTable, getMenu, type Order, orderColumns } from "@/lib/data";
 import { staffViewPublic } from "@/lib/env";
+import { staffPaymentText } from "@/lib/payments";
 import { tableQrSvg } from "@/lib/qr";
 import { serviceClient } from "@/lib/supabase/server";
 import { startOfTodayIST } from "../admin/(portal)/orders/today";
@@ -86,10 +87,7 @@ function guestInitial(name: string) {
 }
 
 function payment(order: Order) {
-  if (order.payment_status === "paid") return "Paid online";
-  if (order.payment_status === "failed") return "Payment failed";
-  if (order.payment_status === "refunded") return "Refunded";
-  return order.payment_method === "online" ? "Payment pending" : "Counter, unpaid";
+  return staffPaymentText(order).text;
 }
 
 async function OrdersBoard() {
@@ -123,7 +121,7 @@ async function OrdersBoard() {
             return (
               <div key={status} className="flex flex-col gap-3">
                 <h2 className="flex items-center justify-between text-sm font-semibold text-ink">
-                  {statusNames[status]}
+                  {columnNames[status]}
                   <span className="chip">{inColumn.length}</span>
                 </h2>
                 {inColumn.length === 0 ? (
@@ -161,7 +159,11 @@ function OrderCard({ order }: { order: Order }) {
             <span className="font-semibold tabular-nums">{item.quantity}×</span>
             <span>
               {item.name}
-              {item.choices && <span className="block text-sm text-muted">{item.choices}</span>}
+              {choiceLines(item.choices).map((line) => (
+                <span key={line} className="block text-sm text-muted">
+                  {line}
+                </span>
+              ))}
             </span>
           </li>
         ))}

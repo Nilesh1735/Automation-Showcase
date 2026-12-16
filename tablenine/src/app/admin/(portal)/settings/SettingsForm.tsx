@@ -215,7 +215,76 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
             defaultChecked={payOnlineAvailable && settings.pay_online}
             disabled={!payOnlineAvailable}
           />
-          <p className="text-xs text-muted">Keep at least one way to pay switched on.</p>
+          <p className="text-xs text-muted">Keep at least one way to pay switched on: the counter, online or UPI.</p>
+        </div>
+      </section>
+
+      <section className="card p-4 sm:p-5" aria-labelledby="s-upi">
+        <h2 id="s-upi" className="text-lg font-semibold">
+          UPI payments
+        </h2>
+        <div className="mt-3 space-y-4">
+          <Toggle
+            name="pay_upi"
+            label="Let guests pay by UPI"
+            hint="Guests scan your UPI QR or open their UPI app, then tap I've paid. Check your UPI app before you mark the order paid."
+            defaultChecked={settings.pay_upi}
+          />
+          <div>
+            <label htmlFor="upi_id" className="label">
+              UPI ID
+            </label>
+            <input
+              id="upi_id"
+              name="upi_id"
+              className="field"
+              maxLength={100}
+              defaultValue={settings.upi_id ?? ""}
+              placeholder="name@bank"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby="upi-id-hint"
+            />
+            <p id="upi-id-hint" className="mt-1 text-sm text-muted">
+              The UPI ID payments go to. Guests see it on the payment screen.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="upi_name" className="label">
+              Payee name
+            </label>
+            <input
+              id="upi_name"
+              name="upi_name"
+              className="field"
+              maxLength={60}
+              defaultValue={settings.upi_name}
+              placeholder={settings.restaurant_name}
+              aria-describedby="upi-name-hint"
+            />
+            <p id="upi-name-hint" className="mt-1 text-sm text-muted">
+              The name guests see in their UPI app. Leave it empty to use your restaurant or cafe's name.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="gstin" className="label">
+              GSTIN (optional)
+            </label>
+            <input
+              id="gstin"
+              name="gstin"
+              className="field font-mono uppercase"
+              maxLength={15}
+              defaultValue={settings.gstin ?? ""}
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby="gstin-hint"
+            />
+            <p id="gstin-hint" className="mt-1 text-sm text-muted">
+              Printed on guests' bills, which then read Tax invoice.
+            </p>
+          </div>
         </div>
       </section>
 

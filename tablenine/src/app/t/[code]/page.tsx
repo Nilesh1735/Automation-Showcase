@@ -5,6 +5,8 @@ import { textOn } from "@/lib/core";
 import { type DiningTable, getMenu, getSettings, getTableByCode } from "@/lib/data";
 import { phoneCheckAvailable } from "@/lib/diner";
 import { isDemo, razorpayKeys } from "@/lib/env";
+import { upiReady } from "@/lib/payments";
+import { turnstileWidget } from "@/lib/turnstile";
 import { Ordering } from "./Ordering";
 
 export const metadata: Metadata = { title: "Order from your phone" };
@@ -25,7 +27,7 @@ export default async function TablePage({ params }: PageProps<"/t/[code]">) {
 }
 
 async function TableMenu({ code, table }: { code: string; table: DiningTable }) {
-  const [settings, menu] = await Promise.all([getSettings(), getMenu()]);
+  const [settings, menu, turnstile] = await Promise.all([getSettings(), getMenu(), turnstileWidget()]);
   const style = { "--accent": settings.brand_color, "--on-accent": textOn(settings.brand_color) } as CSSProperties;
   return (
     <div style={style}>
@@ -33,11 +35,16 @@ async function TableMenu({ code, table }: { code: string; table: DiningTable }) 
         tableCode={code}
         tableLabel={table.label}
         pickup={table.pickup}
-        settings={{ ...settings, pay_online: settings.pay_online && razorpayKeys() !== null }}
+        settings={{
+          ...settings,
+          pay_online: settings.pay_online && razorpayKeys() !== null,
+          pay_upi: upiReady(settings)
+        }}
         categories={menu.categories}
         items={menu.items}
         phoneCheck={phoneCheckAvailable()}
         demo={isDemo()}
+        turnstile={turnstile}
       />
     </div>
   );

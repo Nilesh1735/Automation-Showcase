@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Logo } from "@/components/Logo";
+import { turnstileWidget } from "@/lib/turnstile";
 import { LoginForm } from "./LoginForm";
 
 export const metadata: Metadata = { title: "Staff sign-in" };
 
-export default function LoginPage({ searchParams }: PageProps<"/admin/login">) {
+export default async function LoginPage({ searchParams }: PageProps<"/admin/login">) {
+  const turnstile = await turnstileWidget();
   return (
     <main className="grid min-h-dvh place-items-center bg-soft px-4">
       <div className="w-full max-w-sm">
@@ -18,7 +20,7 @@ export default function LoginPage({ searchParams }: PageProps<"/admin/login">) {
           <Suspense>
             <Reason searchParams={searchParams} />
           </Suspense>
-          <LoginForm />
+          <LoginForm turnstile={turnstile} />
         </div>
       </div>
     </main>

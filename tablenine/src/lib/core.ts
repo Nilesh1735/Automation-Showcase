@@ -68,7 +68,12 @@ export type PricedLine = {
 };
 
 export const maxLineQuantity = 50;
+/** Units in one order, across every line: enough for a big table, small enough to stop absurd junk orders. */
+export const maxOrderUnits = 50;
+export const orderUnitsText = `You can order up to ${maxOrderUnits} items at a time. For a bigger order, please ask the staff.`;
 export const maxLines = 40;
+/** The longest choices text an order line can store (order_items.choices). */
+export const maxChoicesLength = 300;
 export const maxChoiceGroups = 6;
 export const maxChoiceOptions = 12;
 
@@ -156,10 +161,37 @@ export function choicesToText(groups: ChoiceGroup[]) {
 
 export type ResolvedChoices = { extra: number; summary: string; key: string };
 
+/** Between choice groups in a summary: "Size: Large · Milk: Oat · Extras: Extra shot, Caramel". */
+export const choiceGroupSeparator = " · ";
+
+/** A summary split back into its groups, one per line on a ticket. */
+export function choiceLines(summary: string) {
+  return summary
+    .split(choiceGroupSeparator)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Text cut to `max` code points (what the database counts) at a whole character, ending in "…" when cut. */
+export function fitText(value: string, max: number) {
+  if (Array.from(value).length <= max) return value;
+  const pieces = graphemes ? Array.from(graphemes.segment(value), (piece) => piece.segment) : Array.from(value);
+  let length = 0;
+  let cut = "";
+  for (const piece of pieces) {
+    length += Array.from(piece).length;
+    if (length > max - 1) break;
+    cut += piece;
+  }
+  return `${cut.trimEnd()}…`;
+}
+
 /**
  * Checks a guest's picks against a dish's choices: every pick must exist, a pick-one group takes at most one, and a
  * required group at least one. Returns the price the picks add, the text the kitchen reads, and a key that is the
  * same for the same picks in any order. Null when the picks don't fit the dish (for example after the menu changed).
+ * The text names each group, because options repeat across groups ("Regular" size and "Regular" milk), and is cut
+ * to what an order line can store.
  */
 export function resolveChoices(groups: ChoiceGroup[], picks: CartChoice[] = []): ResolvedChoices | null {
   const chosen = groups.map(() => new Set<number>());
@@ -171,12 +203,13 @@ export function resolveChoices(groups: ChoiceGroup[], picks: CartChoice[] = []):
     chosen[groupIndex]?.add(optionIndex);
   }
   let extra = 0;
-  const names: string[] = [];
+  const parts: string[] = [];
   const key: string[] = [];
   for (const [index, group] of groups.entries()) {
     const picked = [...(chosen[index] ?? [])].sort((a, b) => a - b);
     if (group.pick === "one" && picked.length > 1) return null;
     if (group.required && picked.length === 0) return null;
+    const names: string[] = [];
     for (const optionIndex of picked) {
       const option = group.options[optionIndex];
       if (!option) return null;
@@ -184,8 +217,13 @@ export function resolveChoices(groups: ChoiceGroup[], picks: CartChoice[] = []):
       names.push(option.name);
       key.push(`${index}.${optionIndex}`);
     }
+    if (names.length > 0) parts.push(`${group.name}: ${names.join(", ")}`);
   }
-  return { extra, summary: names.join(", "), key: key.join(",") };
+  return {
+    extra,
+    summary: fitText(parts.join(choiceGroupSeparator), maxChoicesLength),
+    key: key.join(",")
+  };
 }
 
 /** One line in a cart: a dish with the same picks always shares a line. */
@@ -195,7 +233,8 @@ export function cartLineKey(itemId: string, resolved: ResolvedChoices | null) {
 
 /**
  * Prices a cart from the menu as stored on the server, never from what the browser sends. Unknown or sold-out
- * dishes, and dishes whose choices no longer fit, are reported so the guest can be told.
+ * dishes, and dishes whose choices no longer fit, are reported so the guest can be told. Lines with the same picks
+ * are added together, never cut: `units` is the order's size, for the caller to check against maxOrderUnits.
  */
 export function priceCart(cart: CartLine[], menu: PricedItem[], taxPercent: number) {
   const byId = new Map(menu.map((item) => [item.id, item]));
@@ -222,13 +261,14 @@ export function priceCart(cart: CartLine[], menu: PricedItem[], taxPercent: numb
       name: item.name,
       veg: item.veg,
       unit_price_paise: item.price_paise + resolved.extra,
-      quantity: Math.min(maxLineQuantity, (before?.quantity ?? 0) + quantity),
+      quantity: (before?.quantity ?? 0) + quantity,
       choices: resolved.summary
     });
   }
   const lines = [...merged.values()];
+  const units = lines.reduce((sum, line) => sum + line.quantity, 0);
   const subtotal = lines.reduce((sum, line) => sum + line.unit_price_paise * line.quantity, 0);
-  return { lines, unavailable, changed, subtotal, ...orderTotals(subtotal, taxPercent, 0) };
+  return { lines, unavailable, changed, units, subtotal, ...orderTotals(subtotal, taxPercent, 0) };
 }
 
 /** A discount comes off the items first, and tax is worked out on what is left, as GST is in India. */
@@ -259,12 +299,15 @@ export const dinerStatus: Record<OrderStatus, string> = {
   cancelled: "This order was cancelled. Please ask the staff."
 };
 
-/** The same for an order placed at a pickup point, which the guest collects from the counter. */
+/** The same for an order placed at a pickup point; the page names the pickup point beside it. */
 export const pickupStatus: Record<OrderStatus, string> = {
   ...dinerStatus,
-  ready: "Your order is ready. Please collect it at the counter.",
+  ready: "Your order is ready. Please collect it.",
   served: "Collected. Enjoy!"
 };
+
+/** Order board column headings: the last column holds served table orders and collected pickup orders alike. */
+export const columnNames: Record<OrderStatus, string> = { ...statusNames, served: "Served or collected" };
 
 /** What staff call the last step: served at a table, or collected from a pickup point. */
 export function finishedName(pickup: boolean) {

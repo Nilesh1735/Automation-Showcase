@@ -21,14 +21,26 @@ export async function staffClient() {
   });
 }
 
+/** One client per Worker instance: it holds no session or per-request state, so building it for every query was wasted work. */
+let shared: { url: string; key: string; client: ReturnType<typeof makeServiceClient> } | null = null;
+
+function makeServiceClient(url: string, key: string) {
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+  });
+}
+
 /**
  * The server's own client with the secret key. It skips the database's policies, so only call it after the
  * request has been checked (a valid table code, a verified order token).
  */
 export function serviceClient() {
-  return createClient(supabaseUrl(), supabaseSecretKey(), {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
-  });
+  const url = supabaseUrl();
+  const key = supabaseSecretKey();
+  if (shared && shared.url === url && shared.key === key) return shared.client;
+  const client = makeServiceClient(url, key);
+  shared = { url, key, client };
+  return client;
 }
 
 /** A throwaway client for checking a staff member's current password: its session is never kept. */

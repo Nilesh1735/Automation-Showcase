@@ -1,5 +1,9 @@
 import { applyPaymentEvent, type RazorpayPayment } from "@/lib/diner";
+import { readCappedText } from "@/lib/body";
 import { verifyWebhookSignature } from "@/lib/razorpay";
+
+/** Razorpay's payment events are a few KB; anything far larger is refused before it is read or hashed. */
+const maxWebhookBytes = 64 * 1024;
 
 type PaymentEvent = { event?: string; payload?: { payment?: { entity?: RazorpayPayment } } };
 
@@ -8,8 +12,11 @@ type PaymentEvent = { event?: string; payload?: { payment?: { entity?: RazorpayP
  * page before it reports back. Set it up in the Razorpay dashboard with RAZORPAY_WEBHOOK_SECRET.
  */
 export async function POST(request: Request) {
-  const body = await request.text();
-  if (!(await verifyWebhookSignature(body, request.headers.get("x-razorpay-signature") ?? ""))) {
+  const signature = request.headers.get("x-razorpay-signature") ?? "";
+  if (!signature || signature.length > 256) return new Response("Invalid signature", { status: 401 });
+  const body = await readCappedText(request, maxWebhookBytes);
+  if (body === null) return new Response("Too large", { status: 413 });
+  if (!(await verifyWebhookSignature(body, signature))) {
     return new Response("Invalid signature", { status: 401 });
   }
   let event: PaymentEvent;

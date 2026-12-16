@@ -6,7 +6,7 @@ import {
   orderTotals,
   parseImageUrl,
   maskPhone,
-  maxLineQuantity,
+  maxOrderUnits,
   nextStatus,
   normaliseIndianMobile,
   orderLabel,
@@ -126,16 +126,19 @@ describe("priceCart", () => {
     expect(result.lines).toHaveLength(1);
     expect(result.lines[0]?.quantity).toBe(3);
   });
-  it("caps quantity per dish", () => {
+  it("adds repeated lines together without cutting them, and reports the order's units", () => {
     const result = priceCart(
       [
         { itemId: "b", quantity: 40 },
-        { itemId: "b", quantity: 40 }
+        { itemId: "b", quantity: 40 },
+        { itemId: "a", quantity: 3 }
       ],
       menu,
       0
     );
-    expect(result.lines[0]?.quantity).toBe(maxLineQuantity);
+    expect(result.lines[0]?.quantity).toBe(80);
+    expect(result.units).toBe(83);
+    expect(result.units).toBeGreaterThan(maxOrderUnits);
   });
   it("skips zero, negative and non-numeric quantities and floors fractions", () => {
     const result = priceCart(

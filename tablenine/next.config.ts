@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
   // Cache Components stays off: on Cloudflare Workers its prerender timing hangs every request (Next 16.5).
   poweredByHeader: false,
   env: { TABLENINE_FRAME_ANCESTORS: frameAncestors() },
+  // A real order is under 10 KB; the 1 MB default let one request cost a lot of parsing before any check.
+  experimental: { serverActions: { bodySizeLimit: "64kb" } },
   headers() {
     return [
       {

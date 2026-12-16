@@ -14,7 +14,7 @@ export const dinerMessages = {
   offerTitle: "Welcome offer",
   numberTitle: "Your WhatsApp number (optional)",
   numberOfferLabel: "New here?",
-  numberNew: "First time here? Add your WhatsApp number and get {offer}.",
+  numberNew: "Add your WhatsApp number to get it on this order.",
   numberRegular: "Been here before? Add it to get {restaurant}'s offers and news on WhatsApp.",
   numberOptional: "It's optional. You can order without it.",
   numberButton: "Add my WhatsApp number",
@@ -49,19 +49,42 @@ export function waitText(seconds: number) {
 
 /**
  * What a visitor reads when the per-visitor limit refuses them. "person" is this browser; "network" is everyone on
- * the same Wi-Fi or mobile network, so that message never says "you".
+ * the same Wi-Fi or mobile network, so that message never says "you"; "place" is one QR code from that network;
+ * "number" is wrong codes for one number; "busy" means the limit couldn't be checked.
  */
-export function limitMessage(kind: "code" | "order" | "sign_in", scope: "person" | "network", seconds: number) {
+export function limitMessage(
+  kind: "code" | "order" | "sign_in" | "verify" | "payment" | "refresh",
+  scope: "person" | "network" | "place" | "number" | "busy",
+  seconds: number
+) {
   const wait = waitText(seconds);
   if (kind === "code") {
-    return scope === "person"
-      ? `You've asked for a lot of codes. Please try again ${wait}, or order without a number.`
-      : `Lots of code requests came from this Wi-Fi or mobile network. Please try again ${wait}, or order without a number.`;
+    if (scope === "busy") return `We can't send codes just now. Please try again ${wait}, or order without a number.`;
+    if (scope === "person")
+      return `You've asked for a lot of codes. Please try again ${wait}, or order without a number.`;
+    if (scope === "place")
+      return `Lots of code requests for this QR code came from this Wi-Fi or mobile network. Please try again ${wait}, or order without a number.`;
+    return `Lots of code requests came from this Wi-Fi or mobile network. Please try again ${wait}, or order without a number.`;
   }
   if (kind === "order") {
-    return scope === "person"
-      ? `You've placed a lot of orders just now. Please try again ${wait}, or ask the staff.`
-      : `Lots of orders came from this Wi-Fi or mobile network just now. Please try again ${wait}, or ask the staff.`;
+    if (scope === "busy") return `We can't take orders here just now. Please try again ${wait}, or ask the staff.`;
+    if (scope === "person")
+      return `You've placed a lot of orders just now. Please try again ${wait}, or ask the staff.`;
+    if (scope === "place")
+      return `Lots of orders for this QR code came from this Wi-Fi or mobile network just now. Please try again ${wait}, or ask the staff.`;
+    return `Lots of orders came from this Wi-Fi or mobile network just now. Please try again ${wait}, or ask the staff.`;
   }
+  if (kind === "verify") {
+    if (scope === "busy") return `We can't check codes just now. Please try again ${wait}, or order without a number.`;
+    if (scope === "person") return `You've tried a lot of codes. Please try again ${wait}.`;
+    if (scope === "number") return `Too many wrong codes for this number. Please try again ${wait}.`;
+    return `Lots of code checks came from this Wi-Fi or mobile network. Please try again ${wait}.`;
+  }
+  if (kind === "payment") {
+    if (scope === "person")
+      return `Lots of tries just now. Please try again ${wait}, or show this screen to the staff.`;
+    return `Lots of payment checks came from this Wi-Fi or mobile network. Please try again ${wait}, or show this screen to the staff.`;
+  }
+  if (scope === "busy") return `Sign-in is busy. Please try again ${wait}.`;
   return `Too many sign-in tries from this network. Please try again ${wait}.`;
 }

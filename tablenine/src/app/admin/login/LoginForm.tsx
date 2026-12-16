@@ -1,17 +1,25 @@
 "use client";
 
-import { startTransition, useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
+import { type TurnstileConfig, useTurnstile } from "@/components/Turnstile";
 import { signInAction } from "../actions";
 
-export function LoginForm() {
+export function LoginForm({ turnstile: turnstileConfig = null }: { turnstile?: TurnstileConfig }) {
   const [state, action, pending] = useActionState(signInAction, { error: "" });
+  const [checking, setChecking] = useState(false);
+  const turnstile = useTurnstile(turnstileConfig, "sign_in");
   return (
     <form
       method="post"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
+        setChecking(true);
+        const token = await turnstile.getToken();
+        setChecking(false);
+        if (token !== undefined) data.set("cf-turnstile-response", token);
         startTransition(() => action(data));
+        turnstile.reset();
       }}
       className="mt-5 space-y-4"
     >
@@ -26,7 +34,7 @@ export function LoginForm() {
           className="field"
           autoComplete="username"
           required
-          maxLength={200}
+          maxLength={254}
         />
       </div>
       <div>
@@ -43,13 +51,14 @@ export function LoginForm() {
           maxLength={200}
         />
       </div>
+      {turnstile.enabled && <div ref={turnstile.box} />}
       {state.error && (
         <p className="text-sm text-nonveg" role="alert">
           {state.error}
         </p>
       )}
-      <button type="submit" className="btn btn-ink w-full" disabled={pending}>
-        {pending ? "Signing in…" : "Sign in"}
+      <button type="submit" className="btn btn-ink w-full" disabled={pending || checking}>
+        {pending || checking ? "Signing in…" : "Sign in"}
       </button>
     </form>
   );
