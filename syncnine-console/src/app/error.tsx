@@ -1,0 +1,17 @@
+"use client";
+
+export default function ErrorPage({ reset }: { error: Error; reset: () => void }) {
+  return (
+    <main className="anc">
+      <div className="anc-wrap anc-status-page">
+        <h1>Something went wrong.</h1>
+        <p>Nothing you did caused it. Please try again in a minute.</p>
+        <p>
+          <button type="button" className="anc-button anc-button-small" onClick={reset}>
+            Try again
+          </button>
+        </p>
+      </div>
+    </main>
+  );
+}
