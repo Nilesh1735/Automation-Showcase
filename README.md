@@ -117,6 +117,14 @@ The Worker builds from `main` (Worker settings, Builds), so merging a change to 
 
 The folder is a squashed copy of the standalone TableNine repo. Update it with `git subtree pull --prefix=tablenine <tablenine repo> master --squash`.
 
+### SyncNine (`syncnine/`) and SyncNine Console (`syncnine-console/`)
+
+SyncNine, the Instagram, Facebook and WhatsApp inbox, and SyncNine Console, its subscriptions and UPI billing panel, are two more separate Next.js apps, each with its own packages, Supabase project and Cloudflare Worker. The showcase's typecheck and lint skip both folders. SyncNine runs as the Worker `syncnine` at `syncnine.automation.agentninestudio.com`; the console as `syncnine-console` at `console.automation.agentninestudio.com`. Setup, settings and secrets are in [syncnine/README.md](syncnine/README.md) and [syncnine-console/README.md](syncnine-console/README.md).
+
+No Cloudflare build is connected to these folders, so merging here does not redeploy them. Both are deployed with wrangler from their standalone folders.
+
+Each folder is a squashed copy of its standalone repo. Update with `git subtree pull --prefix=syncnine <syncnine repo> main --squash` (and the same with `--prefix=syncnine-console`).
+
 ## Checks before handing over
 
 `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` and `npm run test:e2e` all pass. CI (`.github/workflows/ci.yml`) runs them on every push, with throwaway sample admin values made for each run, plus `npm audit` and a gitleaks secret scan.
