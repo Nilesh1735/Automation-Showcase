@@ -14,7 +14,9 @@
       "!**/playwright-report",
       "!**/lighthouse",
       "!next-env.d.ts",
-      "!!**/tablenine"
+      "!!**/tablenine",
+      "!!**/syncnine",
+      "!!**/syncnine-console"
     ]
   },
   "formatter": {
