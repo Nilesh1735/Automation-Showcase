@@ -128,7 +128,11 @@ export async function graphList<T>(
 /** A plain sentence for staff about a Graph error, with the fix where Meta's codes say what it is. */
 export function explainGraphError(error: GraphError) {
   if (error.status === 0) return error.message;
-  if (error.code === 190) return "Meta says the access token has expired or was revoked. Connect again in settings.";
+  if (error.code === 190) {
+    // Code 190 covers a password change, logging out of Facebook, removing the app and more; Meta's own words say which.
+    const reason = error.message.trim().slice(0, 300);
+    return `Meta says the access token has expired or was revoked${reason ? ` (${reason})` : ""}. Connect again in settings.`;
+  }
   if (error.code === 10 || error.code === 200 || (error.code >= 200 && error.code < 300)) {
     return `Meta refused for lack of permission: ${error.message}`;
   }
