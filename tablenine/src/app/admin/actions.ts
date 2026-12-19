@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { sendBillWhenPaid } from "@/lib/bill";
+import { maxRoomRatePaise } from "@/lib/billing";
 import {
   cleanText,
   isHexColor,
@@ -359,6 +360,10 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
   if (!logo.success) return failed("Use a logo link that starts with https://, or leave it empty.");
   const review = logoSchema.safeParse(String(form.get("review_url") ?? "").trim());
   if (!review.success) return failed("Use a review link that starts with https://, or leave it empty.");
+  const roomRate = parseRupees(String(form.get("room_rate") ?? "").slice(0, 20));
+  if (roomRate === null || roomRate > maxRoomRatePaise)
+    return failed("Enter the room price per night in rupees, from 0 to 1,00,000.");
+  const roomTax = Number(form.get("room_tax_percent"));
   const upi = parseUpiSettings({
     pay_upi: form.get("pay_upi") === "on",
     upi_id: String(form.get("upi_id") ?? "").slice(0, 200),
@@ -383,6 +388,8 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     pay_at_checkout: form.get("pay_at_checkout") === "on",
     invoice_prefix: invoicePrefix(form.get("invoice_prefix")),
     review_url: review.data,
+    room_rate_paise: roomRate,
+    room_tax_percent: Number.isFinite(roomTax) ? Math.min(50, Math.max(0, Math.round(roomTax * 100) / 100)) : 0,
     ...upi.value
   };
   if (!values.restaurant_name) return failed("Enter the name guests know you by.");

@@ -92,11 +92,11 @@ function Showcase() {
       <header className="flex flex-col gap-4">
         <Logo />
         <h1 className="text-3xl font-semibold tracking-tight text-balance text-ink">
-          QR ordering for restaurants and cafes
+          QR ordering, billing and stock for restaurants, cafes and hotels
         </h1>
         <p className="max-w-xl text-lg leading-snug text-muted">
-          Scan a table&apos;s code, or the counter&apos;s, with your phone and order. Open the staff view on this screen
-          to watch the order reach the kitchen board.
+          Scan the code on a table, the counter or a hotel room with your phone and order. Open the staff view on this
+          screen to watch the order reach the kitchen board.
         </p>
         <div className="flex flex-wrap gap-3">
           {staffViewPublic() && (

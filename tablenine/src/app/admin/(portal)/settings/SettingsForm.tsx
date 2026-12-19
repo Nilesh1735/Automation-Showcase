@@ -240,6 +240,45 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
             label="Hotel rooms: guests can add orders to their room bill and pay at checkout"
             defaultChecked={settings.pay_at_checkout}
           />
+          <div className="grid gap-4 pt-2 sm:grid-cols-2">
+            <div>
+              <label htmlFor="room_rate" className="label">
+                Room price per night (₹)
+              </label>
+              <input
+                id="room_rate"
+                name="room_rate"
+                inputMode="decimal"
+                className="field"
+                defaultValue={String(settings.room_rate_paise / 100)}
+                autoComplete="off"
+                aria-describedby="room-rate-hint"
+              />
+              <p id="room-rate-hint" className="mt-1 text-sm text-muted">
+                Check-in starts from this price. Staff can change it for each guest.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="room_tax_percent" className="label">
+                Room tax percent
+              </label>
+              <input
+                id="room_tax_percent"
+                name="room_tax_percent"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={50}
+                step="0.01"
+                className="field"
+                defaultValue={settings.room_tax_percent}
+                aria-describedby="room-tax-hint"
+              />
+              <p id="room-tax-hint" className="mt-1 text-sm text-muted">
+                Charged on room nights at checkout. Ask your accountant which rate applies.
+              </p>
+            </div>
+          </div>
           <div className="pt-2">
             <label htmlFor="invoice_prefix" className="label">
               Bill number prefix

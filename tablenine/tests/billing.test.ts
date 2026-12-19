@@ -5,9 +5,11 @@ import {
   indiaDate,
   indiaDayRange,
   invoiceFy,
+  roomCharges,
   rupeesCell,
   type SettleOrder,
-  settleTotals
+  settleTotals,
+  stayNights
 } from "@/lib/billing";
 
 describe("indiaDate", () => {
@@ -164,5 +166,21 @@ describe("rupeesCell", () => {
     expect(rupeesCell(100)).toBe("1.00");
     expect(rupeesCell(123456)).toBe("1234.56");
     expect(rupeesCell(-250)).toBe("-2.50");
+  });
+});
+
+describe("room charges", () => {
+  it("counts nights by India calendar dates, at least one, as stay_nights() does", () => {
+    expect(stayNights("2026-12-19T04:30:00Z", new Date("2026-12-19T12:00:00Z"))).toBe(1);
+    expect(stayNights("2026-12-19T18:00:00Z", new Date("2026-12-19T19:00:00Z"))).toBe(1);
+    expect(stayNights("2026-12-19T04:30:00Z", new Date("2026-12-21T03:30:00Z"))).toBe(2);
+    expect(stayNights("2026-03-31T10:00:00Z", new Date("2026-04-01T10:00:00Z"))).toBe(1);
+  });
+
+  it("adds tax on the nights, rounding a half paisa up", () => {
+    expect(roomCharges(2, 100000, 5)).toEqual({ nights: 2, rate: 100000, charge: 200000, tax: 10000, total: 210000 });
+    expect(roomCharges(1, 10, 5).tax).toBe(1);
+    expect(roomCharges(1, 333333, "2.55").tax).toBe(8500);
+    expect(roomCharges(3, 0, 12)).toEqual({ nights: 3, rate: 0, charge: 0, tax: 0, total: 0 });
   });
 });

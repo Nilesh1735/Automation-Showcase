@@ -154,7 +154,8 @@ export const showcaseEntries: ShowcaseEntry[] = [
     name: "TableNine",
     section: "workflow-automation",
     label: "Our own site",
-    description: "QR table ordering: diners order from their phone and each order goes straight to the kitchen board.",
+    description:
+      "QR ordering, billing and stock in one system for restaurants, cafes and hotels. Guests order from a table or their room, and staff settle bills and track stock.",
     screenshot: {
       src: tablenineShot,
       alt: "TableNine menu for Table 1 with a first visit offer, dish pictures and two items in the order"

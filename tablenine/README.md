@@ -1,6 +1,6 @@
 # TableNine
 
-QR ordering for restaurants and cafes. Each client gets its own copy of this app with its own Supabase project.
+QR ordering, billing and stock for restaurants, cafes and hotels. Each client gets its own copy of this app with its own Supabase project.
 
 - Guests scan the QR code on a table, or at a counter, and order at `/t/<table code>`.
 - A table marked as a pickup point (a counter) gets order numbers, "ready to collect" messages and higher per-code limits, for cafes and takeaway counters.
@@ -63,10 +63,11 @@ For hotels and restaurants that take their own bills. Apply `supabase/migrations
 ### Rooms
 
 - On the Tables page, add a place and choose Hotel room. Print its QR code for the room.
-- At check-in, the front desk opens a stay on the Rooms page. The guest gets a 4-digit PIN.
+- At check-in, the front desk opens a stay on the Rooms page and enters the room price per night. The form starts from the default price in Settings (₹1,000 until changed). Enter 0 if rooms are billed in another system. The guest gets a 4-digit PIN.
 - The guest scans the room's QR code, then either pays now (by UPI or online, if switched on) or adds the order to the room bill with the PIN. The PIN is entered once per visit.
 - Five wrong PIN tries lock the PIN until the front desk makes a new one. PIN tries are also limited per network.
-- At checkout, the front desk takes payment by cash, card or UPI, and the room bill becomes one invoice.
+- At checkout, the bill shows the room (nights x price per night, plus room tax) and the food separately, with one total. Nights count by India calendar dates, at least one: in on the 19th and out on the 21st is two nights. A manager can change the nights or the price at checkout; a discount comes off the food. The front desk takes payment by cash, card or UPI, and the whole stay becomes one invoice.
+- The room tax percent is set in Settings, apart from the food tax. Ask your accountant which rate applies.
 - The "pay at checkout" setting in Settings turns the room bill on or off.
 
 ### Roles
@@ -94,8 +95,8 @@ For hotels and restaurants that take their own bills. Apply `supabase/migrations
 ### Limits
 
 - Recipes are per dish, not per choice. A Large uses what a Regular uses.
-- One tax rate applies to the whole venue.
-- The room bill covers food and service only, plus any extra charges a manager adds.
+- One tax rate applies to all food, and one room tax rate to all room nights.
+- The room bill covers room nights and food. Other charges, such as laundry, go on as staff order lines with a custom price, which only a manager can add.
 - Stock can go below zero and never refuses an order by itself. Only the optional sold-out setting switches dishes off.
 
 ### Database tests

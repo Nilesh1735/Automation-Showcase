@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getStayBill } from "@/lib/admin-data";
-import { settleTotals } from "@/lib/billing";
 import { choiceLines, formatPaise, orderLabel, placeName } from "@/lib/core";
+import { getSettings } from "@/lib/data";
 import { canManage } from "@/lib/roles";
 import { requireFrontDesk } from "@/lib/staff";
 import { CheckOutForm } from "./CheckOutForm";
@@ -35,18 +35,20 @@ export default function StayPage(props: { params: Promise<{ stayId: string }> })
 async function Bill({ params }: { params: Promise<{ stayId: string }> }) {
   const staff = await requireFrontDesk();
   const { stayId } = await params;
-  const bill = await getStayBill(stayId);
+  const [bill, settings] = await Promise.all([getStayBill(stayId), getSettings()]);
   if (!bill) notFound();
-  const { stay, billed } = bill;
+  const { stay, billed, room } = bill;
   const title = `${placeName(stay.room_label, false, true)}, ${stay.guest_name}`;
   const closed = stay.closed_at !== null;
-  const totals = settleTotals(billed, 0);
 
   return (
     <>
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-        <p className="text-sm text-muted">Since {timeText(stay.opened_at)}</p>
+        <p className="text-sm text-muted">
+          Since {timeText(stay.opened_at)}
+          {stay.room_rate_paise > 0 && `, ${formatPaise(stay.room_rate_paise)} a night`}
+        </p>
       </div>
       {closed ? (
         <div className="card p-5" aria-live="polite">
@@ -61,7 +63,7 @@ async function Bill({ params }: { params: Promise<{ stayId: string }> }) {
         <>
           {billed.length === 0 ? (
             <div className="card p-5">
-              <p className="text-sm text-muted">No orders on this bill.</p>
+              <p className="text-sm text-muted">No food orders on this bill.</p>
             </div>
           ) : (
             <ul className="space-y-3">
@@ -90,17 +92,6 @@ async function Bill({ params }: { params: Promise<{ stayId: string }> }) {
               ))}
             </ul>
           )}
-          {totals.ok && (
-            <dl className="card space-y-1 p-4 text-sm">
-              <Row label="Subtotal" value={formatPaise(totals.subtotal)} />
-              <Row label="Discount" value={formatPaise(totals.discount)} />
-              <Row label="Tax" value={formatPaise(totals.tax)} />
-              <div className="flex justify-between border-t border-line pt-2 text-base font-bold">
-                <dt>Total</dt>
-                <dd>{formatPaise(totals.total)}</dd>
-              </div>
-            </dl>
-          )}
           <CheckOutForm
             stayId={stay.id}
             roomName={placeName(stay.room_label, false, true)}
@@ -110,19 +101,14 @@ async function Bill({ params }: { params: Promise<{ stayId: string }> }) {
               tax_paise: order.tax_paise,
               tax_percent: order.tax_percent
             }))}
+            nights={room.nights}
+            ratePaise={room.rate}
+            roomTaxPercent={room.taxPercent}
+            taxLabel={settings.tax_label}
             canManage={canManage(staff.role)}
           />
         </>
       )}
     </>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <dt className="text-muted">{label}</dt>
-      <dd>{value}</dd>
-    </div>
   );
 }

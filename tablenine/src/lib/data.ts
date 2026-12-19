@@ -31,6 +31,9 @@ export type Settings = {
   invoice_prefix: string;
   /** Where guests rate the venue (a Google review link), shown once an order is complete. Empty hides it. */
   review_url: string;
+  /** The room price per night the check-in form starts from. */
+  room_rate_paise: number;
+  room_tax_percent: number;
 };
 
 export type Category = { id: string; name: string; position: number };
@@ -101,7 +104,7 @@ function fail(what: string, error: { message: string } | null): never {
 export const getSettings = cache(async (): Promise<Settings> => {
   const { data, error } = await serviceClient().from("settings").select(settingsColumns).single();
   if (error || !data) fail("the restaurant settings", error);
-  return { ...data, tax_percent: Number(data.tax_percent) };
+  return { ...data, tax_percent: Number(data.tax_percent), room_tax_percent: Number(data.room_tax_percent) };
 });
 
 /** The demo seed's fixed table and room codes (de30…0001 and so on), which only the showcase may use. */

@@ -34,6 +34,13 @@ export function InvoiceView({
   const split =
     invoice.tax_percent === null ? null : gstSplit(invoice.tax_paise, invoice.tax_percent, restaurant.taxLabel);
   const place = placeName(invoice.place_label, orders[0]?.pickup ?? false, invoice.room);
+  const roomNights = invoice.room_charge_paise > 0 ? invoice.room_nights : null;
+  const roomRate = invoice.room_rate_paise ?? 0;
+  const hasFood = lines.length > 0 || invoice.subtotal_paise > 0;
+  const roomSplit =
+    roomNights !== null && invoice.room_tax_percent !== null
+      ? gstSplit(invoice.room_tax_paise, invoice.room_tax_percent, restaurant.taxLabel)
+      : null;
 
   return (
     <div className="space-y-4">
@@ -99,23 +106,70 @@ export function InvoiceView({
                 <td className="py-1.5 text-right">{formatPaise(line.unit_price_paise * line.quantity)}</td>
               </tr>
             ))}
+            {roomNights !== null && (
+              <tr className="align-top">
+                <td className="py-1.5 pr-2">
+                  Room stay
+                  <span className="block text-xs text-muted">
+                    {roomNights === 1 ? "1 night" : `${roomNights} nights`}
+                  </span>
+                </td>
+                <td className="py-1.5 text-right">{roomNights}</td>
+                <td className="py-1.5 text-right">{formatPaise(roomRate)}</td>
+                <td className="py-1.5 text-right">{formatPaise(invoice.room_charge_paise)}</td>
+              </tr>
+            )}
           </tbody>
         </table>
 
-        <dl className="mt-3 space-y-1 border-t border-line pt-2 text-sm">
-          <Total name="Subtotal" value={formatPaise(invoice.subtotal_paise)} />
-          {invoice.discount_paise > 0 && <Total name="Discount" value={`-${formatPaise(invoice.discount_paise)}`} />}
-          <Total name="Taxable value" value={formatPaise(taxable)} />
-          {invoice.tax_percent !== null && split ? (
-            <>
-              <Total name={`CGST ${split.rate}`} value={formatPaise(split.cgst)} />
-              <Total name={`SGST ${split.rate}`} value={formatPaise(split.sgst)} />
-            </>
-          ) : (
-            <Total name="Tax" value={formatPaise(invoice.tax_paise)} />
-          )}
-          <Total name="Total" value={formatPaise(invoice.total_paise)} bold />
-        </dl>
+        {roomNights === null ? (
+          <dl className="mt-3 space-y-1 border-t border-line pt-2 text-sm">
+            <Total name="Subtotal" value={formatPaise(invoice.subtotal_paise)} />
+            {invoice.discount_paise > 0 && <Total name="Discount" value={`-${formatPaise(invoice.discount_paise)}`} />}
+            <Total name="Taxable value" value={formatPaise(taxable)} />
+            {invoice.tax_percent !== null && split ? (
+              <>
+                <Total name={`CGST ${split.rate}`} value={formatPaise(split.cgst)} />
+                <Total name={`SGST ${split.rate}`} value={formatPaise(split.sgst)} />
+              </>
+            ) : (
+              <Total name="Tax" value={formatPaise(invoice.tax_paise)} />
+            )}
+            <Total name="Total" value={formatPaise(invoice.total_paise)} bold />
+          </dl>
+        ) : (
+          <dl className="mt-3 space-y-1 border-t border-line pt-2 text-sm">
+            {hasFood && (
+              <>
+                <Total name="Food subtotal" value={formatPaise(invoice.subtotal_paise)} />
+                {invoice.discount_paise > 0 && (
+                  <Total name="Discount on food" value={`-${formatPaise(invoice.discount_paise)}`} />
+                )}
+                <Total name="Taxable value, food" value={formatPaise(taxable)} />
+                {invoice.tax_percent !== null && split ? (
+                  <>
+                    <Total name={`CGST ${split.rate} on food`} value={formatPaise(split.cgst)} />
+                    <Total name={`SGST ${split.rate} on food`} value={formatPaise(split.sgst)} />
+                  </>
+                ) : (
+                  <Total name="Tax on food" value={formatPaise(invoice.tax_paise)} />
+                )}
+                <Total name="Food total" value={formatPaise(taxable + invoice.tax_paise)} strong />
+              </>
+            )}
+            <Total name="Taxable value, room" value={formatPaise(invoice.room_charge_paise)} />
+            {roomSplit ? (
+              <>
+                <Total name={`CGST ${roomSplit.rate} on room`} value={formatPaise(roomSplit.cgst)} />
+                <Total name={`SGST ${roomSplit.rate} on room`} value={formatPaise(roomSplit.sgst)} />
+              </>
+            ) : (
+              <Total name="Tax on room" value={formatPaise(invoice.room_tax_paise)} />
+            )}
+            <Total name="Room total" value={formatPaise(invoice.room_charge_paise + invoice.room_tax_paise)} strong />
+            <Total name="Total" value={formatPaise(invoice.total_paise)} bold />
+          </dl>
+        )}
         <p className="mt-3 text-sm">Paid by {paidViaText(invoice.paid_via)}</p>
         {invoice.paid_via_was && invoice.paid_via_changed_at && (
           <p className="mt-1 text-sm text-muted print:hidden">
@@ -139,9 +193,21 @@ function Meta({ name, value }: { name: string; value: string }) {
   );
 }
 
-function Total({ name, value, bold = false }: { name: string; value: string; bold?: boolean }) {
+function Total({
+  name,
+  value,
+  bold = false,
+  strong = false
+}: {
+  name: string;
+  value: string;
+  bold?: boolean;
+  strong?: boolean;
+}) {
   return (
-    <div className={`flex justify-between ${bold ? "border-t border-line pt-1 text-base font-bold" : ""}`}>
+    <div
+      className={`flex justify-between ${bold ? "border-t border-line pt-1 text-base font-bold" : strong ? "pb-1 font-semibold" : ""}`}
+    >
       <dt>{name}</dt>
       <dd>{value}</dd>
     </div>
