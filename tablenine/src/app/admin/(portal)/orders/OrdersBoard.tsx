@@ -3,6 +3,7 @@
 import { Bell, BellOff, ChevronDown, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VegMark } from "@/components/VegMark";
+import { orderColumns } from "@/lib/columns";
 import {
   choiceLines,
   finishedName,
@@ -13,9 +14,15 @@ import {
   placeName,
   statusNames
 } from "@/lib/core";
-import { orderColumns } from "@/lib/columns";
 import type { Order } from "@/lib/data";
-import { staffCanMarkPaid, staffPaymentText, type Tone } from "@/lib/payments";
+import {
+  type DeskPaidVia,
+  deskPaidVias,
+  paidViaText,
+  staffCanMarkPaid,
+  staffPaymentText,
+  type Tone
+} from "@/lib/payments";
 import { browserClient } from "@/lib/supabase/browser";
 import { markPaidAction, setAcceptingOrdersAction, setOrderStatusAction } from "../../actions";
 import { mergeChanged } from "./merge";
@@ -124,7 +131,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
 
   const announce = useCallback((fresh: Order[]) => {
     const labels = fresh
-      .map((order) => `${orderLabel(order.number)} for ${placeName(order.table_label, order.pickup)}`)
+      .map((order) => `${orderLabel(order.number)} for ${placeName(order.table_label, order.pickup, order.room)}`)
       .join(", ");
     setAnnouncement("");
     const say = window.setTimeout(() => {
@@ -317,11 +324,13 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
   };
   const cancel = (order: Order) =>
     void change(order, { status: "cancelled" }, () => setOrderStatusAction(order.id, "cancelled"));
-  const markPaid = (order: Order, inCash = false) =>
+  const markPaid = (order: Order, inCash = false, via?: DeskPaidVia) =>
     void change(
       order,
-      inCash ? { payment_status: "paid", payment_method: "counter" } : { payment_status: "paid" },
-      () => markPaidAction(order.id, inCash)
+      inCash
+        ? { payment_status: "paid", payment_method: "counter", paid_via: "cash" }
+        : { payment_status: "paid", ...(via ? { paid_via: via } : {}) },
+      () => markPaidAction(order.id, inCash, via)
     );
 
   async function togglePause() {
@@ -518,7 +527,7 @@ type CardProps = {
   error: string | undefined;
   onAdvance: (order: Order) => void;
   onCancel: (order: Order) => void;
-  onPaid: (order: Order, inCash?: boolean) => void;
+  onPaid: (order: Order, inCash?: boolean, via?: DeskPaidVia) => void;
 };
 
 function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid, canSendBill }: CardProps) {
@@ -533,14 +542,14 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
 
   return (
     <article
-      aria-label={`Order ${orderLabel(order.number)}, ${placeName(order.table_label, order.pickup)}`}
+      aria-label={`Order ${orderLabel(order.number)}, ${placeName(order.table_label, order.pickup, order.room)}`}
       className={`card space-y-3 p-4 transition-shadow duration-500 ${flash ? "ring-2 ring-accent" : ""} ${order.status === "cancelled" ? "opacity-70" : ""}`}
     >
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-lg font-bold leading-tight">
             {orderLabel(order.number)}{" "}
-            <span className="font-semibold text-muted">{placeName(order.table_label, order.pickup)}</span>
+            <span className="font-semibold text-muted">{placeName(order.table_label, order.pickup, order.room)}</span>
           </p>
           {order.pickup && <p className="text-sm font-semibold text-accent">Pickup. The guest collects it.</p>}
           {order.guest_name && <p className="truncate text-sm text-muted">{order.guest_name}</p>}
@@ -548,7 +557,7 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
         <p className="shrink-0 text-sm font-medium tabular-nums text-muted">
           {closed
             ? order.status === "served"
-              ? finishedName(order.pickup)
+              ? finishedName(order.pickup, order.room)
               : statusNames[order.status]
             : `${minutes} min`}
         </p>
@@ -604,6 +613,7 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
 
       <div className="flex flex-wrap items-center gap-2">
         {!guestSaysPaid && <span className={`chip ${payment.tone}`}>{payment.text}</span>}
+        {order.source === "staff" && <span className="chip">By staff</span>}
         {order.offer_text && <span className="chip">{order.offer_text}</span>}
         <span className="ml-auto text-base font-bold tabular-nums">{formatPaise(order.total_paise)}</span>
       </div>
@@ -641,10 +651,26 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
               {next === "served" && order.pickup ? "Mark collected" : actionLabel[next]}
             </button>
           )}
-          {canMarkPaid && !guestSaysPaid && (
+          {canMarkPaid && !guestSaysPaid && byUpi && (
             <button type="button" disabled={busy} onClick={() => onPaid(order)} className="btn btn-ghost">
-              {byUpi ? "Paid by UPI" : "Mark paid"}
+              Paid by UPI
             </button>
+          )}
+          {canMarkPaid && !byUpi && (
+            <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
+              <legend className="float-left mr-2 p-0 text-sm font-medium text-muted">Paid by</legend>
+              {deskPaidVias.map((via) => (
+                <button
+                  key={via}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onPaid(order, false, via)}
+                  className="btn btn-ghost btn-small min-h-11"
+                >
+                  {paidViaText(via)}
+                </button>
+              ))}
+            </fieldset>
           )}
           {byUpi && !guestSaysPaid && (
             <button type="button" disabled={busy} onClick={() => onPaid(order, true)} className="btn btn-ghost">
@@ -661,16 +687,18 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
               Send bill on WhatsApp
             </a>
           )}
-          {!closed && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setConfirming(true)}
-              className="btn btn-ghost btn-small min-h-11 text-nonveg"
-            >
-              Cancel
-            </button>
-          )}
+          {!closed &&
+            (canSendBill ||
+              (order.payment_status !== "paid" && order.payment_status !== "refunded" && !order.invoice_id)) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirming(true)}
+                className="btn btn-ghost btn-small min-h-11 text-nonveg"
+              >
+                Cancel
+              </button>
+            )}
         </div>
       )}
     </article>

@@ -1,4 +1,5 @@
 import "server-only";
+import { sendBillWhenPaid } from "@/lib/bill";
 import {
   type CartLine,
   cleanText,
@@ -8,14 +9,14 @@ import {
   orderUnitsText,
   priceCart
 } from "@/lib/core";
-import { sendBillWhenPaid } from "@/lib/bill";
 import { hmacSha256Hex, randomCode, safeEqual } from "@/lib/crypto";
 import { checkOrderToken, getMenu, getSettings, getTableByCode } from "@/lib/data";
 import { hasOtpSecret, isDemo, otpMode, otpSecret, whatsappConfig, whatsappDailyCodeLimit } from "@/lib/env";
-import { type PaymentMethod, paymentRefusal } from "@/lib/payments";
-import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
 import { limitMessage } from "@/lib/messages";
+import { type PaymentMethod, paymentRefusal } from "@/lib/payments";
 import { requestIp, takeVisitorHit } from "@/lib/ratelimit";
+import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
+import { stayFromProof, stayIsOpen } from "@/lib/stays";
 import { serviceClient } from "@/lib/supabase/server";
 import { turnstileRefusal } from "@/lib/turnstile";
 import { sendWhatsAppCode } from "@/lib/whatsapp";
@@ -250,6 +251,8 @@ export type PlaceOrderInput = {
   note: string;
   payment: PaymentMethod;
   guest: { name: string; phone: string; proof: string; optIn: boolean } | null;
+  /** Hotel rooms paying at checkout: the proof the guest got for typing the room PIN (src/lib/stays.ts). */
+  stayProof?: string | null;
 };
 
 export type PlacedOrder = {
@@ -289,6 +292,11 @@ export async function placeOrder(input: PlaceOrderInput, turnstileToken?: string
   if (human) return { ok: false, error: human };
   const table = await getTableByCode(input.tableCode);
   if (!table) return { ok: false, error: inactiveTable };
+  // The room bill needs a PIN proof for this very room; checked before any limit is taken, as it costs no query.
+  const stay = input.payment === "room" && table.room ? await stayFromProof(input.stayProof, table.id) : null;
+  const stayId = stay?.stayId ?? null;
+  if (input.payment === "room" && table.room && !stay)
+    return { ok: false, error: "Please enter your room PIN again to add this to your room bill." };
 
   const pass = await takeVisitorHit("order", { place: { code: input.tableCode, pickup: table.pickup } });
   if (!pass.ok) return { ok: false, error: limitMessage("order", pass.scope, pass.retryAfterSeconds) };
@@ -302,8 +310,10 @@ export async function placeOrder(input: PlaceOrderInput, turnstileToken?: string
   const [settings, menu] = loaded;
   if (!settings.accepting_orders)
     return refused(`${settings.restaurant_name} isn't taking orders right now. Please ask the staff.`);
-  const refusal = paymentRefusal(input.payment, settings);
+  const refusal = paymentRefusal(input.payment, settings, table.room);
   if (refusal) return refused(refusal);
+  if (stay && !(await stayIsOpen(stay, table.id)))
+    return refused("Your room PIN has changed or the room is checked out. Please ask the front desk.");
 
   const priced = priceCart(input.cart, menu.items, settings.tax_percent);
   if (priced.unavailable.length > 0)
@@ -390,6 +400,8 @@ export async function placeOrder(input: PlaceOrderInput, turnstileToken?: string
       table_id: table.id,
       table_label: table.label,
       pickup: table.pickup,
+      stay_id: stayId,
+      tax_percent: settings.tax_percent,
       guest_id: guestId,
       guest_name: guestName,
       note: cleanText(input.note, 200),
@@ -574,13 +586,14 @@ export async function applyPaymentEvent(
   }
 }
 
-/** The diner closed checkout without paying: they can pay at the counter instead. */
+/** The diner closed checkout without paying: they can pay at the counter (or the staff, in a room) instead. */
 export async function switchToCounter(orderId: string, token: string): Promise<Result<null>> {
   if (!(await checkOrderToken(orderId, token))) return { ok: false, error: "We couldn't find that order." };
   const { data } = await serviceClient()
     .from("orders")
     .update({ payment_method: "counter", payment_status: "unpaid" })
     .eq("id", orderId)
+    .in("payment_method", ["online", "upi"])
     .in("payment_status", [...payableStatuses])
     .select("id")
     .maybeSingle();

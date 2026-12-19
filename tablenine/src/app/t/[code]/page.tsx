@@ -35,6 +35,7 @@ async function TableMenu({ code, table }: { code: string; table: DiningTable }) 
         tableCode={code}
         tableLabel={table.label}
         pickup={table.pickup}
+        room={table.room}
         settings={{
           ...settings,
           pay_online: settings.pay_online && razorpayKeys() !== null,

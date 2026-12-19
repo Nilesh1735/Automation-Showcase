@@ -6,6 +6,7 @@ export const STAND_H = 125;
 export type StandFaceProps = {
   placeLabel: string;
   pickup: boolean;
+  room?: boolean;
   restaurant: string;
   logoUrl: string | null;
   qrSvg: string;
@@ -46,7 +47,7 @@ function Qr({ svg, label, size }: { svg: string; label: string; size: string }) 
  * Both sides of the stand are the same, so guests on either side of the table can order: the table, the client's
  * brand and the order QR, with "AgentNine Studio x client" and our small contact QR along the bottom.
  */
-function StandFace({ placeLabel, pickup, restaurant, logoUrl, qrSvg, contactSvg }: StandFaceProps) {
+function StandFace({ placeLabel, pickup, room = false, restaurant, logoUrl, qrSvg, contactSvg }: StandFaceProps) {
   return (
     <Panel>
       <div className="flex flex-col items-center gap-[1.5cqw]">
@@ -55,14 +56,20 @@ function StandFace({ placeLabel, pickup, restaurant, logoUrl, qrSvg, contactSvg 
         >
           {placeLabel}
         </p>
-        {pickup && <p className="text-[4.2cqw] leading-tight text-muted">Order here, collect at the counter</p>}
+        {room ? (
+          <p className="text-[4.2cqw] leading-tight text-muted">Room service</p>
+        ) : (
+          pickup && <p className="text-[4.2cqw] leading-tight text-muted">Order here, collect at the counter</p>
+        )}
       </div>
       <div className="flex min-h-[13cqw] items-center justify-center">
         <Brand key={logoUrl ?? ""} name={restaurant} logoUrl={logoUrl} size="lg" />
       </div>
       <div className="flex flex-col items-center gap-[2.5cqw]">
         <Qr svg={qrSvg} label={`QR code to order at ${placeLabel}`} size="size-[50cqw]" />
-        <p className="text-[4.6cqw] leading-tight font-semibold">Scan to see the menu and order</p>
+        <p className="text-[4.6cqw] leading-tight font-semibold">
+          {room ? "Scan to order room service" : "Scan to see the menu and order"}
+        </p>
       </div>
       <div className="flex w-full items-center gap-[3cqw] border-t-[0.3cqw] border-line pt-[3cqw] text-left">
         <div className="min-w-0 flex-1 space-y-[1.4cqw]">

@@ -1,10 +1,10 @@
 import Link from "next/link";
 import QRCode from "qrcode";
 import { Suspense } from "react";
-import { loadStandBrand } from "@/components/qr-stand/standBrand";
 import { StandBack, StandFront } from "@/components/qr-stand/faces";
 import { contactQrSvg } from "@/components/qr-stand/qr";
 import { StandPreview } from "@/components/qr-stand/StandPreview";
+import { loadStandBrand } from "@/components/qr-stand/standBrand";
 import { placeName } from "@/lib/core";
 import type { DiningTable } from "@/lib/data";
 import { siteUrl } from "@/lib/env";
@@ -39,7 +39,7 @@ async function PrintSheet() {
   const [tablesResult, brand, contactSvg] = await Promise.all([
     supabase
       .from("dining_tables")
-      .select("id, label, code, active, position, pickup")
+      .select("id, label, code, active, position, pickup, room")
       .eq("active", true)
       .order("position"),
     loadStandBrand(supabase),
@@ -50,13 +50,15 @@ async function PrintSheet() {
     ((tablesResult.data ?? []) as DiningTable[]).map(async (table) => ({
       id: table.id,
       pickup: table.pickup,
-      placeLabel: placeName(table.label, table.pickup),
+      room: table.room,
+      placeLabel: placeName(table.label, table.pickup, table.room),
       qrSvg: await QRCode.toString(`${base}/t/${table.code}`, { type: "svg", margin: 2, errorCorrectionLevel: "M" })
     }))
   );
   const faces = (stand: (typeof stands)[number]) => ({
     placeLabel: stand.placeLabel,
     pickup: stand.pickup,
+    room: stand.room,
     restaurant: brand.name,
     logoUrl: brand.logoUrl,
     qrSvg: stand.qrSvg,
@@ -71,8 +73,8 @@ async function PrintSheet() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Print table stands</h1>
           <p className="mt-1 text-sm text-muted">
-            One stand for each active table and pickup point. Choose A4 paper, print, then fold each strip along the
-            dashed line so the front and back face outwards.
+            One stand for each active table, pickup point and room. Choose A4 paper, print, then fold each strip along
+            the dashed line so the front and back face outwards.
           </p>
         </div>
         <div className="flex gap-2">

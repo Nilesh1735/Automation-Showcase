@@ -24,7 +24,7 @@ async function TablesContent() {
   const supabase = await staffClient();
   const { data, error } = await supabase
     .from("dining_tables")
-    .select("id, label, code, active, position, pickup")
+    .select("id, label, code, active, position, pickup, room")
     .order("position");
   if (error) {
     return (
@@ -59,8 +59,8 @@ async function TablesContent() {
 
       {tables.length === 0 ? (
         <p className="card p-6 text-center text-sm text-muted">
-          Nothing here yet. Add a table, or a counter where guests order and collect, then print its QR code and put it
-          in place.
+          Nothing here yet. Add a table, a counter where guests order and collect, or a hotel room, then print its QR
+          code and put it in place.
         </p>
       ) : (
         <ul className="grid gap-4 lg:grid-cols-2">

@@ -1,12 +1,7 @@
 import { Suspense } from "react";
+import { roleNames as roleLabels } from "@/lib/roles";
 import { requireStaff } from "@/lib/staff";
 import { PasswordForm } from "./PasswordForm";
-
-const roleLabels = {
-  owner: "Owner",
-  manager: "Manager",
-  kitchen: "Kitchen"
-} as const;
 
 export default function AccountPage() {
   return (

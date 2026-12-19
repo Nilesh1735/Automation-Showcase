@@ -1,0 +1,149 @@
+"use client";
+
+import { ArrowLeft, Printer } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { flushSync } from "react-dom";
+import type { Invoice } from "@/lib/admin-data";
+import { choiceLines, formatPaise, placeName } from "@/lib/core";
+import type { Order } from "@/lib/data";
+import { billDateTime, gstSplit, paidViaText } from "@/lib/payments";
+
+type Paper = "80" | "a4";
+
+export function InvoiceView({
+  invoice,
+  orders,
+  restaurant,
+  children
+}: {
+  invoice: Invoice;
+  orders: Order[];
+  restaurant: { name: string; address: string; gstin: string | null; taxLabel: string };
+  children?: React.ReactNode;
+}) {
+  const [paper, setPaper] = useState<Paper>("a4");
+
+  function print(next: Paper) {
+    flushSync(() => setPaper(next));
+    window.print();
+  }
+
+  const lines = orders.flatMap((order) => order.order_items);
+  const taxable = invoice.subtotal_paise - invoice.discount_paise;
+  const split =
+    invoice.tax_percent === null ? null : gstSplit(invoice.tax_paise, invoice.tax_percent, restaurant.taxLabel);
+  const place = placeName(invoice.place_label, orders[0]?.pickup ?? false, invoice.room);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <Link href="/admin/billing" className="btn btn-ghost btn-small">
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Billing
+        </Link>
+        <button type="button" className="btn btn-ink btn-small" onClick={() => print("80")}>
+          <Printer className="size-4" aria-hidden="true" />
+          Print 80 mm
+        </button>
+        <button type="button" className="btn btn-ink btn-small" onClick={() => print("a4")}>
+          <Printer className="size-4" aria-hidden="true" />
+          Print A4
+        </button>
+      </div>
+
+      <article
+        className={`card mx-auto max-w-xl p-6 print:max-w-none print:rounded-none print:border-0 print:p-0 ${
+          paper === "80" ? "print:w-[72mm] print:text-[11px]" : "print:w-full"
+        }`}
+      >
+        {invoice.voided_at && (
+          <p className="mb-4 rounded-xl border border-nonveg bg-nonveg/10 p-3 text-center font-bold text-nonveg">
+            VOIDED: {invoice.void_reason}
+          </p>
+        )}
+        <header className="text-center">
+          <h1 className="text-xl font-bold">{restaurant.name}</h1>
+          {restaurant.address && <p className="whitespace-pre-line text-sm text-muted">{restaurant.address}</p>}
+          {restaurant.gstin && <p className="text-sm">GSTIN: {restaurant.gstin}</p>}
+          <p className="mt-2 font-semibold uppercase tracking-wide">Tax invoice</p>
+        </header>
+
+        <dl className="mt-4 space-y-0.5 text-sm">
+          <Meta name="Bill no." value={invoice.number} />
+          <Meta name="Date" value={billDateTime(invoice.created_at)} />
+          <Meta name="Place" value={place} />
+          {invoice.guest_name && <Meta name="Guest" value={invoice.guest_name} />}
+        </dl>
+
+        <table className="mt-4 w-full text-sm">
+          <thead>
+            <tr className="border-y border-line text-left">
+              <th className="py-1.5 font-semibold">Item</th>
+              <th className="py-1.5 text-right font-semibold">Qty</th>
+              <th className="py-1.5 text-right font-semibold">Rate</th>
+              <th className="py-1.5 text-right font-semibold">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line) => (
+              <tr key={line.id} className="align-top">
+                <td className="py-1.5 pr-2">
+                  {line.name}
+                  {line.choices && (
+                    <span className="block text-xs text-muted">{choiceLines(line.choices).join(", ")}</span>
+                  )}
+                </td>
+                <td className="py-1.5 text-right">{line.quantity}</td>
+                <td className="py-1.5 text-right">{formatPaise(line.unit_price_paise)}</td>
+                <td className="py-1.5 text-right">{formatPaise(line.unit_price_paise * line.quantity)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <dl className="mt-3 space-y-1 border-t border-line pt-2 text-sm">
+          <Total name="Subtotal" value={formatPaise(invoice.subtotal_paise)} />
+          {invoice.discount_paise > 0 && <Total name="Discount" value={`-${formatPaise(invoice.discount_paise)}`} />}
+          <Total name="Taxable value" value={formatPaise(taxable)} />
+          {invoice.tax_percent !== null && split ? (
+            <>
+              <Total name={`CGST ${split.rate}`} value={formatPaise(split.cgst)} />
+              <Total name={`SGST ${split.rate}`} value={formatPaise(split.sgst)} />
+            </>
+          ) : (
+            <Total name="Tax" value={formatPaise(invoice.tax_paise)} />
+          )}
+          <Total name="Total" value={formatPaise(invoice.total_paise)} bold />
+        </dl>
+        <p className="mt-3 text-sm">Paid by {paidViaText(invoice.paid_via)}</p>
+        {invoice.paid_via_was && invoice.paid_via_changed_at && (
+          <p className="mt-1 text-sm text-muted print:hidden">
+            First recorded as {paidViaText(invoice.paid_via_was)}. Changed by a manager on{" "}
+            {billDateTime(invoice.paid_via_changed_at)}.
+          </p>
+        )}
+      </article>
+
+      {children && <div className="mx-auto max-w-xl print:hidden">{children}</div>}
+    </div>
+  );
+}
+
+function Meta({ name, value }: { name: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-muted">{name}</dt>
+      <dd className="text-right font-medium">{value}</dd>
+    </div>
+  );
+}
+
+function Total({ name, value, bold = false }: { name: string; value: string; bold?: boolean }) {
+  return (
+    <div className={`flex justify-between ${bold ? "border-t border-line pt-1 text-base font-bold" : ""}`}>
+      <dt>{name}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}

@@ -1,6 +1,18 @@
 "use client";
 
-import { ChefHat, LogOut, Megaphone, QrCode, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
+import {
+  BedDouble,
+  Boxes,
+  ChefHat,
+  LogOut,
+  Megaphone,
+  QrCode,
+  ReceiptText,
+  Settings,
+  UserRound,
+  Users,
+  UtensilsCrossed
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { StaffRole } from "@/lib/staff";
@@ -11,13 +23,31 @@ const links = [
     href: "/admin/orders",
     label: "Orders",
     icon: ChefHat,
-    roles: ["owner", "manager", "kitchen"]
+    roles: ["owner", "manager", "cashier", "kitchen"]
+  },
+  {
+    href: "/admin/billing",
+    label: "Billing",
+    icon: ReceiptText,
+    roles: ["owner", "manager", "cashier"]
+  },
+  {
+    href: "/admin/rooms",
+    label: "Rooms",
+    icon: BedDouble,
+    roles: ["owner", "manager", "cashier"]
   },
   {
     href: "/admin/menu",
     label: "Menu",
     icon: UtensilsCrossed,
-    roles: ["owner", "manager", "kitchen"]
+    roles: ["owner", "manager", "cashier", "kitchen"]
+  },
+  {
+    href: "/admin/inventory",
+    label: "Stock",
+    icon: Boxes,
+    roles: ["owner", "manager"]
   },
   {
     href: "/admin/tables",
@@ -42,7 +72,7 @@ const links = [
     href: "/admin/account",
     label: "Account",
     icon: UserRound,
-    roles: ["owner", "manager", "kitchen"]
+    roles: ["owner", "manager", "cashier", "kitchen"]
   }
 ] as const;
 

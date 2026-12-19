@@ -109,6 +109,25 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
             </p>
           </div>
           <div>
+            <label htmlFor="review_url" className="label">
+              Google review link (optional)
+            </label>
+            <input
+              id="review_url"
+              name="review_url"
+              className="field"
+              type="url"
+              inputMode="url"
+              maxLength={500}
+              defaultValue={settings.review_url}
+              placeholder="https://"
+              aria-describedby="review-hint"
+            />
+            <p id="review-hint" className="mt-1 text-sm text-muted">
+              Guests see a "Rate us on Google" button once their order is complete. Leave it empty to hide the button.
+            </p>
+          </div>
+          <div>
             <label htmlFor="brand_color_hex" className="label">
               Brand colour
             </label>
@@ -216,6 +235,30 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
             disabled={!payOnlineAvailable}
           />
           <p className="text-xs text-muted">Keep at least one way to pay switched on: the counter, online or UPI.</p>
+          <Toggle
+            name="pay_at_checkout"
+            label="Hotel rooms: guests can add orders to their room bill and pay at checkout"
+            defaultChecked={settings.pay_at_checkout}
+          />
+          <div className="pt-2">
+            <label htmlFor="invoice_prefix" className="label">
+              Bill number prefix
+            </label>
+            <input
+              id="invoice_prefix"
+              name="invoice_prefix"
+              className="field max-w-40 uppercase"
+              maxLength={4}
+              defaultValue={settings.invoice_prefix}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              aria-describedby="invoice-prefix-hint"
+            />
+            <p id="invoice-prefix-hint" className="mt-1 text-sm text-muted">
+              Capital letters or digits, up to 4. Bills are numbered like INV/26-27/00001.
+            </p>
+          </div>
         </div>
       </section>
 

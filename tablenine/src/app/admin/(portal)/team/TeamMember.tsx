@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { removeStaffAction, setStaffRoleAction } from "@/app/admin/actions";
-import type { StaffRole } from "@/lib/staff";
+import { roleNames as roleLabels, type StaffRole } from "@/lib/roles";
 
 export type Member = {
   userId: string;
@@ -10,12 +10,6 @@ export type Member = {
   email: string;
   role: StaffRole;
   isYou: boolean;
-};
-
-const roleLabels: Record<StaffRole, string> = {
-  owner: "Owner",
-  manager: "Manager",
-  kitchen: "Kitchen"
 };
 
 export function TeamMember({ member }: { member: Member }) {

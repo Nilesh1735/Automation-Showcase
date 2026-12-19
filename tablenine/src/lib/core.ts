@@ -306,11 +306,25 @@ export const pickupStatus: Record<OrderStatus, string> = {
   served: "Collected. Enjoy!"
 };
 
+/** The same for a hotel room order, which staff bring to the room. */
+export const roomStatus: Record<OrderStatus, string> = {
+  ...dinerStatus,
+  ready: "Your order is ready and on its way to your room.",
+  served: "Delivered. Enjoy!"
+};
+
+/** What the guest reads for an order's status, by where it was placed. */
+export function guestStatusText(status: OrderStatus, place: { pickup: boolean; room?: boolean }) {
+  if (place.room) return roomStatus[status];
+  return (place.pickup ? pickupStatus : dinerStatus)[status];
+}
+
 /** Order board column headings: the last column holds served table orders and collected pickup orders alike. */
 export const columnNames: Record<OrderStatus, string> = { ...statusNames, served: "Served or collected" };
 
-/** What staff call the last step: served at a table, or collected from a pickup point. */
-export function finishedName(pickup: boolean) {
+/** What staff call the last step: served at a table, collected from a pickup point, or delivered to a room. */
+export function finishedName(pickup: boolean, room = false) {
+  if (room) return "Delivered";
   return pickup ? "Collected" : statusNames.served;
 }
 
@@ -321,8 +335,9 @@ export function nextStatus(status: OrderStatus): OrderStatus | null {
   return index >= 0 && index < flow.length - 1 ? (flow[index + 1] ?? null) : null;
 }
 
-/** Where an order goes: "Table 4", or a pickup point by its own name. */
-export function placeName(label: string, pickup: boolean) {
+/** Where an order goes: "Table 4", "Room 204", or a pickup point by its own name. */
+export function placeName(label: string, pickup: boolean, room = false) {
+  if (room) return `Room ${label}`;
   return pickup ? label : `Table ${label}`;
 }
 

@@ -5,8 +5,22 @@
  */
 import { formatPaise, type OrderStatus, orderLabel } from "@/lib/core";
 
-export type PaymentMethod = "counter" | "online" | "upi";
+/** "room" is a hotel room order added to the guest's stay and paid at checkout. */
+export type PaymentMethod = "counter" | "online" | "upi" | "room";
 export type PaymentStatus = "unpaid" | "pending" | "paid" | "failed" | "refunded";
+/** How a bill was actually paid, recorded when it is marked paid. */
+export const paidVias = ["cash", "card", "upi", "online"] as const;
+export type PaidVia = (typeof paidVias)[number];
+/** The ways staff can record taking payment at the counter or the front desk. */
+export const deskPaidVias = ["cash", "card", "upi"] as const;
+export type DeskPaidVia = (typeof deskPaidVias)[number];
+
+export function paidViaText(via: PaidVia) {
+  if (via === "card") return "Card";
+  if (via === "upi") return "UPI";
+  if (via === "online") return "Online";
+  return "Cash";
+}
 
 const upiIdPattern = /^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,49}$/;
 const gstinPattern = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -65,6 +79,8 @@ export type PaymentSettings = {
   pay_online: boolean;
   pay_upi: boolean;
   upi_id: string | null;
+  /** Hotels: room guests may add orders to their stay and pay at checkout. */
+  pay_at_checkout?: boolean;
 };
 
 /** Whether guests can pay by UPI: switched on, with a UPI ID to pay to. */
@@ -72,41 +88,57 @@ export function upiReady(settings: Pick<PaymentSettings, "pay_upi" | "upi_id">) 
   return settings.pay_upi && Boolean(settings.upi_id && isUpiId(settings.upi_id));
 }
 
-/** The ways to pay a guest can choose, in the order they are shown. */
-export function paymentChoices(settings: PaymentSettings): PaymentMethod[] {
+/**
+ * The ways to pay a guest can choose, in the order they are shown. In a hotel room the guest pays now (UPI or online)
+ * or at checkout; there is no counter to walk to.
+ */
+export function paymentChoices(settings: PaymentSettings, room = false): PaymentMethod[] {
   const choices: PaymentMethod[] = [];
-  if (settings.pay_at_counter) choices.push("counter");
+  if (!room && settings.pay_at_counter) choices.push("counter");
   if (upiReady(settings)) choices.push("upi");
   if (settings.pay_online) choices.push("online");
+  if (room && settings.pay_at_checkout) choices.push("room");
   return choices;
 }
 
 /** Why the server refuses a way to pay, or null when it is open. */
-export function paymentRefusal(payment: PaymentMethod, settings: PaymentSettings): string | null {
+export function paymentRefusal(payment: PaymentMethod, settings: PaymentSettings, room = false): string | null {
+  if (payment === "counter" && room) return "Please pay now, or add the order to your room bill.";
   if (payment === "counter" && !settings.pay_at_counter)
     return "Paying at the counter is off. Please choose another way to pay.";
   if (payment === "online" && !settings.pay_online) return "Online payment is off. Please choose another way to pay.";
   if (payment === "upi" && !upiReady(settings)) return "UPI payment is off. Please choose another way to pay.";
+  if (payment === "room" && !room) return "Only room orders can be paid at checkout.";
+  if (payment === "room" && !settings.pay_at_checkout)
+    return "Paying at checkout is off. Please choose another way to pay.";
   return null;
 }
 
 /** How an order was paid, in a few words. */
-export function paidByText(method: PaymentMethod) {
+export function paidByText(method: PaymentMethod, via?: PaidVia | null) {
+  if (method === "room") return via ? `Paid at checkout (${paidViaText(via)})` : "Paid at checkout";
   if (method === "upi") return "Paid by UPI";
   if (method === "online") return "Paid online";
+  if (via === "card") return "Paid by card";
+  if (via === "upi") return "Paid by UPI at the counter";
   return "Paid at the counter";
 }
 
 export type Tone = "paid" | "waiting" | "alert" | "plain";
 
 /** The payment line staff read on an order: on the board, the showcase's read-only view and the bill. */
-export function staffPaymentText(order: { payment_method: PaymentMethod; payment_status: PaymentStatus }): {
+export function staffPaymentText(order: {
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
+  paid_via?: PaidVia | null;
+}): {
   text: string;
   tone: Tone;
 } {
   const { payment_method: method, payment_status: status } = order;
-  if (status === "paid") return { text: paidByText(method), tone: "paid" };
+  if (status === "paid") return { text: paidByText(method, order.paid_via), tone: "paid" };
   if (status === "refunded") return { text: "Refunded", tone: "plain" };
+  if (method === "room") return { text: "Room bill, paid at checkout", tone: "plain" };
   if (method === "upi")
     return status === "pending"
       ? { text: "Guest says paid. Check your UPI app", tone: "alert" }
@@ -116,7 +148,10 @@ export function staffPaymentText(order: { payment_method: PaymentMethod; payment
   return { text: "Counter, unpaid", tone: "waiting" };
 }
 
-/** Whether staff can mark this order paid from the board. Razorpay orders are confirmed by Razorpay. */
+/**
+ * Whether staff can mark this order paid from the board. Razorpay orders are confirmed by Razorpay, and room orders
+ * are settled together at checkout.
+ */
 export function staffCanMarkPaid(order: {
   payment_method: PaymentMethod;
   payment_status: PaymentStatus;
@@ -133,33 +168,44 @@ export type GuestPayment =
   | { kind: "upi-due" }
   | { kind: "upi-waiting" }
   | { kind: "counter"; text: string }
+  | { kind: "room"; text: string }
   | { kind: "refunded"; text: string };
 
 export type GuestView = { stage: "active" | "complete" | "cancelled"; payment: GuestPayment; polling: boolean };
 
-/** What the guest's order page shows, and whether it should keep asking for updates. */
+/**
+ * What the guest's order page shows, and whether it should keep asking for updates. A room order on the stay's bill
+ * is complete once delivered: it is paid at checkout, not on this page.
+ */
 export function guestView(order: {
   status: OrderStatus;
   payment_status: PaymentStatus;
   payment_method: PaymentMethod;
+  paid_via?: PaidVia | null;
+  room?: boolean;
 }): GuestView {
   const { status, payment_status: paymentStatus, payment_method: method } = order;
+  const room = Boolean(order.room);
   let payment: GuestPayment;
-  if (paymentStatus === "paid") payment = { kind: "paid", text: paidByText(method) };
+  if (paymentStatus === "paid") payment = { kind: "paid", text: paidByText(method, order.paid_via) };
   else if (paymentStatus === "refunded") payment = { kind: "refunded", text: "Refunded" };
+  else if (method === "room") payment = { kind: "room", text: "Added to your room bill. Pay at checkout." };
   else if (method === "upi") payment = paymentStatus === "pending" ? { kind: "upi-waiting" } : { kind: "upi-due" };
   else if (method === "online")
     payment = {
       kind: "counter",
-      text:
-        paymentStatus === "failed"
+      text: room
+        ? paymentStatus === "failed"
+          ? "Payment failed. Please call the front desk."
+          : "Payment not finished. Please call the front desk."
+        : paymentStatus === "failed"
           ? "Payment failed. Please pay at the counter."
           : "Payment not finished. Please pay at the counter."
     };
-  else payment = { kind: "counter", text: "Pay at the counter" };
+  else payment = { kind: "counter", text: room ? "Pay the staff when your order arrives" : "Pay at the counter" };
 
   if (status === "cancelled") return { stage: "cancelled", payment, polling: false };
-  if (status === "served" && (paymentStatus === "paid" || paymentStatus === "refunded"))
+  if (status === "served" && (paymentStatus === "paid" || paymentStatus === "refunded" || method === "room"))
     return { stage: "complete", payment, polling: false };
   return { stage: "active", payment, polling: true };
 }
@@ -221,9 +267,10 @@ export function gstSplit(taxPaise: number, taxPercent: number | string, taxLabel
 }
 
 /** The payment line on the guest's bill. */
-export function billPaymentText(method: PaymentMethod, status: PaymentStatus) {
-  if (status === "paid") return paidByText(method);
+export function billPaymentText(method: PaymentMethod, status: PaymentStatus, via?: PaidVia | null) {
+  if (status === "paid") return paidByText(method, via);
   if (status === "refunded") return "Refunded";
+  if (method === "room") return "On the room bill, to pay at checkout";
   if (method === "upi") return status === "pending" ? "UPI, waiting for the staff to confirm" : "UPI, not paid yet";
   if (method === "online") return "Online payment not finished. To pay at the counter";
   return "To pay at the counter";

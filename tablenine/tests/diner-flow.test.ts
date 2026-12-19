@@ -61,7 +61,15 @@ const { takeVisitorHit } = await import("@/lib/ratelimit");
 const { turnstileRefusal } = await import("@/lib/turnstile");
 const { placeOrder, requestCode, verifyCode } = await import("@/lib/diner");
 
-const table = { id: "t1", label: "4", code: "de3000000000000000000002", active: true, position: 1, pickup: false };
+const table = {
+  id: "t1",
+  label: "4",
+  code: "de3000000000000000000002",
+  active: true,
+  position: 1,
+  pickup: false,
+  room: false
+};
 const release = vi.fn(async () => {});
 const order = (overrides: Partial<Parameters<typeof placeOrder>[0]> = {}) => ({
   tableCode: table.code,

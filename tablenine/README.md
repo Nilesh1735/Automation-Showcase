@@ -7,6 +7,7 @@ QR ordering for restaurants and cafes. Each client gets its own copy of this app
 - Menu items can have choices (size, milk, extras), typed by staff one group per line, like `Size: Regular, Large +40`. Each choice is checked on the server and its price added.
 - The tables print page prints a fold-over stand for each table or counter: both sides show the table number, the client logo (Settings, "Logo link") or name and the ordering QR, so guests on either side of the table can order, with "AgentNine Studio x" the client and a small QR to agentninestudio.com/contact along the bottom. A 3D preview of the stand shows on the print page and the showcase start page.
 - Staff sign in at `/admin` to see orders, and managers edit the menu, tables and settings.
+- Once an order is complete, the guest sees a "Rate us on Google" button when Settings has a Google review link. Leave the link empty to hide it.
 
 ## Setup
 
@@ -55,6 +56,52 @@ When an order becomes paid (staff "Mark paid" for counter or UPI orders, or Razo
 2. Once Meta approves it, set `WHATSAPP_BILL_TEMPLATE` to its name and `WHATSAPP_BILL_TEMPLATE_LANGUAGE` to its language code (default `en`).
 3. It needs `OTP_MODE=whatsapp` and the other `WHATSAPP_` settings. Without the template, or with `OTP_MODE=demo`, nothing is sent; staff can still use "Send bill on WhatsApp".
 
+## Hotel rooms, billing and stock
+
+For hotels and restaurants that take their own bills. Apply `supabase/migrations/20261219000012_room_and_cashier_values.sql`, `20261219000013_rooms_and_billing.sql` and `20261219000014_inventory.sql`, in that order.
+
+### Rooms
+
+- On the Tables page, add a place and choose Hotel room. Print its QR code for the room.
+- At check-in, the front desk opens a stay on the Rooms page. The guest gets a 4-digit PIN.
+- The guest scans the room's QR code, then either pays now (by UPI or online, if switched on) or adds the order to the room bill with the PIN. The PIN is entered once per visit.
+- Five wrong PIN tries lock the PIN until the front desk makes a new one. PIN tries are also limited per network.
+- At checkout, the front desk takes payment by cash, card or UPI, and the room bill becomes one invoice.
+- The "pay at checkout" setting in Settings turns the room bill on or off.
+
+### Roles
+
+- **Owner** and **Manager**: everything, including the menu, settings, stock and discounts.
+- **Front desk / cashier**: billing, rooms and staff orders. No menu editing, settings, stock or discounts.
+- **Kitchen**: the orders board and marking dishes available or sold out.
+
+### Billing
+
+- Staff take orders on the Billing page for a table, counter, room or walk-in guest.
+- Several orders from one place can be settled on one bill.
+- Every paid bill gets a number such as `INV/26-27/00001`. The prefix is set in Settings. The financial year runs from April to March, India time.
+- Managers can give a discount before tax, change a bill's payment mode, or void a bill. A voided bill keeps its number in the series. Refunds are made by hand.
+- The day report and CSV export are for managers.
+
+### Stock
+
+- Stock items have a unit (kg, g, l, ml or pcs).
+- Each dish has a recipe on the Menu page: the stock items it uses and how much.
+- Stock is taken when the kitchen starts preparing an order and given back if the order is cancelled. Orders that are placed but never started take no stock.
+- Purchases, wastage and stock counts are recorded per item. Each item has a low stock level.
+- An item can mark its dishes sold out automatically when it runs out.
+
+### Limits
+
+- Recipes are per dish, not per choice. A Large uses what a Regular uses.
+- One tax rate applies to the whole venue.
+- The room bill covers food and service only, plus any extra charges a manager adds.
+- Stock can go below zero and never refuses an order by itself. Only the optional sold-out setting switches dishes off.
+
+### Database tests
+
+`tests/db/all-in-one.db.test.ts` runs only against a local Supabase (`npx supabase start`). Set `TABLENINE_TEST_DB_URL`, `TABLENINE_TEST_API_URL`, `TABLENINE_TEST_SECRET_KEY` and `TABLENINE_TEST_PUBLISHABLE_KEY` from the output of `npx supabase status`. Without them the test is skipped. Never point it at a live project.
+
 ## WhatsApp for each restaurant
 
 Each restaurant sends codes from its own number, under its own Meta business, verified in the restaurant's name. Meta bills the restaurant for the messages.
@@ -89,6 +136,7 @@ Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every
 
 ## Security follow-ups
 
+- Table and room codes are 24 random hex characters made by the database, so changing a digit in a QR link finds no table. The demo seed's fixed codes (`de30…0001` and so on) open only when `TABLENINE_DEMO=1`, in case the seed ever reaches a client's database. A code that leaks can be replaced from the Tables page, which stops the old QR. Order pages and bills need each order's own secret key, and a room bill needs the room PIN.
 - Content-Security-Policy: set per request in `src/proxy.ts` (built by `src/lib/csp.ts`) with a fresh nonce for scripts. It allows Razorpay Checkout's script and frames and Supabase's live updates; test a real payment once Razorpay keys are added. `next.config.ts` adds HSTS, `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
 - Per-visitor limits are counted in the `visitor_hits` table through the `visitor_take` function (`src/lib/limiter.ts`, `src/lib/ratelimit.ts`). Each kind is counted per browser (a random `tn_browser` cookie), per network (an IPv4 address or IPv6 /64) and per IPv6 /48 at three times the network limit; codes and orders are also counted per table code and network, and code tries per number and network. The numbers are in `visitorLimits`, `paidCodeLimits` and `placeLimits`. The limiter runs after the cheap checks, refused requests record nothing, and keys are keyed hashes; addresses are not stored.
 - If the limiter can't answer within 3 seconds, codes, code tries, staff sign-in and session refreshes are refused ("busy"), because each one costs money or touches Supabase Auth. Orders and payment steps fall back to a small per-server count, so a slow database doesn't stop a restaurant taking orders.
@@ -117,4 +165,4 @@ Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every
    - Authentication, Attack Protection, CAPTCHA: leave off. TableNine signs staff in on the server, which doesn't pass a CAPTCHA token to Supabase; turning it on would stop sign-in. Use the Turnstile setting above instead.
    - Realtime, Settings, "Allow public access": leave on for now. Turning it off needs private channels and a policy on `realtime.messages`, which this code doesn't have yet.
    - Keep the spend cap on.
-6. Cloudflare dashboard (verify each option on your plan): a rate-limiting rule for POST requests (excluding `/api/razorpay/webhook`) per IP, for example 8 in 10 seconds; a custom rule that blocks POST outside `/t/`, `/o/`, `/admin` and `/api/`; Bot Fight Mode is best left off, because it can challenge Razorpay's webhook and the free plan can't exempt a path; and a billing notification on Workers usage.
+6. Cloudflare dashboard (verify each option on your plan): a rate-limiting rule for POST requests (excluding `/api/razorpay/webhook`) per IP, for example 8 in 10 seconds; a second rate-limiting rule for GET requests to `/api/orders/` per IP, for example 300 in 10 seconds (each open order page asks about every 5 seconds, and a hotel's guests may all share one Wi-Fi address), where your plan allows a second rule; a custom rule that blocks POST outside `/t/`, `/o/`, `/admin` and `/api/`; Bot Fight Mode is best left off, because it can challenge Razorpay's webhook and the free plan can't exempt a path; and a billing notification on Workers usage.

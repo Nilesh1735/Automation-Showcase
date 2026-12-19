@@ -46,8 +46,8 @@ export function TableCard({ table, url, svg }: { table: DiningTable; url: string
     });
   }
 
-  const name = placeName(table.label, table.pickup);
-  const fileName = `${table.pickup ? "pickup" : "table"}-${table.label.replace(/[^\w-]+/g, "-")}.png`;
+  const name = placeName(table.label, table.pickup, table.room);
+  const fileName = `${table.room ? "room" : table.pickup ? "pickup" : "table"}-${table.label.replace(/[^\w-]+/g, "-")}.png`;
 
   return (
     <article className="card p-4">
@@ -63,6 +63,7 @@ export function TableCard({ table, url, svg }: { table: DiningTable; url: string
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">{name}</h2>
             {table.pickup && <span className="chip">Pickup</span>}
+            {table.room && <span className="chip">Room</span>}
             <span className="chip">{table.active ? "Active" : "Inactive"}</span>
           </div>
           <p className="mt-2 break-all text-xs text-muted">{url}</p>
@@ -106,8 +107,9 @@ export function TableCard({ table, url, svg }: { table: DiningTable; url: string
           onClose={() => setConfirming(false)}
           onConfirm={() => newTableCodeAction(table.id)}
         >
-          The QR code already printed for {table.pickup ? "this counter" : "this table"} will stop working. You will
-          need to print the new one and put it in its place. Do this only if the old code was lost or copied.
+          The QR code already printed for {table.room ? "this room" : table.pickup ? "this counter" : "this table"} will
+          stop working. You will need to print the new one and put it in its place. Do this only if the old code was
+          lost or copied.
         </ConfirmDialog>
       )}
     </article>

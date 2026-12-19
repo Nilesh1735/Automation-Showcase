@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
-import { textOn } from "@/lib/core";
 import { billUrl } from "@/lib/bill";
+import { textOn } from "@/lib/core";
 import { getOrderForDiner, getSettings } from "@/lib/data";
 import { isDemo } from "@/lib/env";
 import { upiPanel } from "@/lib/upi";
@@ -32,6 +32,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/o/
         taxLabel={settings.tax_label}
         upi={upi}
         billUrl={billUrl(order.id, token)}
+        reviewUrl={settings.review_url}
         demo={isDemo()}
       />
     </div>

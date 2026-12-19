@@ -1,9 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { type ChoiceGroup, type OrderStatus, readChoices } from "@/lib/core";
 import { orderColumns, settingsColumns } from "@/lib/columns";
+import { type ChoiceGroup, type OrderStatus, readChoices } from "@/lib/core";
 import { safeEqual } from "@/lib/crypto";
-import type { PaymentMethod, PaymentStatus } from "@/lib/payments";
+import { isDemo } from "@/lib/env";
+import type { PaidVia, PaymentMethod, PaymentStatus } from "@/lib/payments";
 import { serviceClient } from "@/lib/supabase/server";
 
 export { orderColumns, settingsColumns };
@@ -26,6 +27,10 @@ export type Settings = {
   upi_id: string | null;
   upi_name: string;
   gstin: string | null;
+  pay_at_checkout: boolean;
+  invoice_prefix: string;
+  /** Where guests rate the venue (a Google review link), shown once an order is complete. Empty hides it. */
+  review_url: string;
 };
 
 export type Category = { id: string; name: string; position: number };
@@ -48,6 +53,8 @@ export type DiningTable = {
   active: boolean;
   position: number;
   pickup: boolean;
+  /** A hotel room: guests pay now or add the order to their stay. */
+  room: boolean;
 };
 export type OrderItem = {
   id: string;
@@ -62,6 +69,9 @@ export type Order = {
   number: number;
   table_label: string;
   pickup: boolean;
+  room: boolean;
+  /** "staff" for orders staff took themselves. */
+  source: "guest" | "staff";
   /** Set when the guest checked their WhatsApp number. */
   guest_id: string | null;
   guest_name: string;
@@ -74,6 +84,12 @@ export type Order = {
   discount_paise: number;
   tax_paise: number;
   total_paise: number;
+  /** The tax rate when it was ordered (older orders have none). */
+  tax_percent: number | null;
+  /** How it was actually paid, once paid. */
+  paid_via: PaidVia | null;
+  /** The bill it was settled on, once paid. */
+  invoice_id: string | null;
   created_at: string;
   order_items: OrderItem[];
 };
@@ -88,12 +104,20 @@ export const getSettings = cache(async (): Promise<Settings> => {
   return { ...data, tax_percent: Number(data.tax_percent) };
 });
 
-/** The table a QR code points to, or null for an unknown or switched-off code. Looked up once per request. */
+/** The demo seed's fixed table and room codes (de30…0001 and so on), which only the showcase may use. */
+const demoTableCode = /^de30{18}\d{3}$/;
+
+/**
+ * The table a QR code points to, or null for an unknown or switched-off code. Looked up once per request. Real codes
+ * are 24 random hex characters, so changing a digit in the link finds nothing. The demo's fixed codes work only on the
+ * showcase, in case its seed data ever reaches a client's database.
+ */
 export const getTableByCode = cache(async (code: string): Promise<DiningTable | null> => {
   if (!/^[0-9a-f]{24}$/.test(code)) return null;
+  if (demoTableCode.test(code) && !isDemo()) return null;
   const { data } = await serviceClient()
     .from("dining_tables")
-    .select("id, label, code, active, position, pickup")
+    .select("id, label, code, active, position, pickup, room")
     .eq("code", code)
     .maybeSingle();
   return data?.active ? data : null;
@@ -158,10 +182,21 @@ export async function getOrderForDiner(id: string, token: string): Promise<Order
   return orderWithToken<Order>(id, token, orderColumns);
 }
 
+/** The bill an order was settled on: its number, whether it covers other orders too, and whether it was voided. */
+export async function getBillForOrder(invoiceId: string) {
+  if (!idShape.test(invoiceId)) return null;
+  const { data } = await serviceClient()
+    .from("invoices")
+    .select("number, kind, voided_at")
+    .eq("id", invoiceId)
+    .maybeSingle();
+  return data as { number: string; kind: "order" | "table" | "stay"; voided_at: string | null } | null;
+}
+
 /** Just the status fields the status page polls for: no items, so a lighter query than the whole order. */
 export async function getOrderStatusForDiner(
   id: string,
   token: string
-): Promise<Pick<Order, "status" | "payment_status" | "payment_method"> | null> {
-  return orderWithToken(id, token, "status, payment_status, payment_method");
+): Promise<Pick<Order, "status" | "payment_status" | "payment_method" | "paid_via" | "room" | "pickup"> | null> {
+  return orderWithToken(id, token, "status, payment_status, payment_method, paid_via, room, pickup");
 }
