@@ -1,10 +1,11 @@
 import "server-only";
-import { indiaDayRange, roomCharges, stayNights } from "@/lib/billing";
+import { indiaDate, indiaDayRange, roomCharges, stayNights } from "@/lib/billing";
 import { orderColumns } from "@/lib/columns";
 import { readChoices } from "@/lib/core";
+import { kitchenCounts, lastIndiaDays, salesByDay, topDishes } from "@/lib/dashboard";
 import { getSettings, type Order } from "@/lib/data";
 import type { PaidVia } from "@/lib/payments";
-import type { StockUnit } from "@/lib/stock";
+import { isLowStock, type StockUnit } from "@/lib/stock";
 import { staffClient } from "@/lib/supabase/server";
 
 /**
@@ -288,6 +289,56 @@ export function dayReport(invoices: Invoice[]): DayReport {
     }
   }
   return report;
+}
+
+/**
+ * The owner's and manager's dashboard: today's takings and orders, what is waiting now (kitchen, unpaid bills, rooms),
+ * the best sellers, stock running low and the last seven days. Read through the manager's own session.
+ */
+export async function dashboardData(now = new Date()) {
+  const supabase = await staffClient();
+  const today = indiaDate(now);
+  const days = lastIndiaDays(today, 7);
+  const week = indiaDayRange(days[0] ?? today);
+  const day = indiaDayRange(today);
+  if (!week || !day) fail("the dashboard");
+  const [todayBills, weekBills, todayOrders, bills, rooms, stock] = await Promise.all([
+    invoicesForDay(today),
+    supabase
+      .from("invoices")
+      .select("created_at, total_paise, voided_at")
+      .gte("created_at", week.from)
+      .lt("created_at", day.to)
+      .limit(5000),
+    supabase
+      .from("orders")
+      .select("status, order_items(name, quantity)")
+      .gte("created_at", day.from)
+      .lt("created_at", day.to)
+      .limit(2000),
+    openBills(),
+    listRooms(),
+    stockList()
+  ]);
+  if (!todayBills || weekBills.error || todayOrders.error) fail("the dashboard");
+  const activeRooms = rooms.filter((room) => room.active);
+  return {
+    today,
+    report: dayReport(todayBills),
+    week: salesByDay(weekBills.data, days),
+    kitchen: kitchenCounts(todayOrders.data),
+    topDishes: topDishes(todayOrders.data),
+    unpaid: {
+      places: bills.length,
+      total: bills.reduce((sum, group) => sum + group.orders.reduce((s, order) => s + order.total_paise, 0), 0)
+    },
+    rooms: {
+      total: activeRooms.length,
+      occupied: activeRooms.filter((room) => room.stay).length,
+      owed: activeRooms.reduce((sum, room) => sum + room.roomPaise + room.foodPaise, 0)
+    },
+    lowStock: stock.filter((item) => item.active && isLowStock(item))
+  };
 }
 
 /** One bill with the orders it settled, for staff. */

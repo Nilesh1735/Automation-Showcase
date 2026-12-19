@@ -71,7 +71,7 @@ export async function signInAction(_state: FormState, form: FormData): Promise<F
     return failed("Sign-in isn't working right now. Please try again in a minute.");
   }
   await pass.release();
-  redirect("/admin/orders");
+  redirect("/admin");
 }
 
 /**

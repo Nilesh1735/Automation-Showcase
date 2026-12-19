@@ -70,6 +70,11 @@ For hotels and restaurants that take their own bills. Apply `supabase/migrations
 - The room tax percent is set in Settings, apart from the food tax. Ask your accountant which rate applies.
 - The "pay at checkout" setting in Settings turns the room bill on or off.
 
+### Dashboard
+
+- Owners and managers start on the Dashboard after signing in: today's takings, bills, orders and average bill; what is waiting in the kitchen, unpaid bills and rooms occupied; takings by payment mode; today's best sellers; stock running low; and the last 7 days.
+- Front desk and kitchen staff start on the orders board and can't open the Dashboard.
+
 ### Roles
 
 - **Owner** and **Manager**: everything, including the menu, settings, stock and discounts.
@@ -141,7 +146,7 @@ Cache Components is off in `next.config.ts`: on Cloudflare Workers it made every
 - Content-Security-Policy: set per request in `src/proxy.ts` (built by `src/lib/csp.ts`) with a fresh nonce for scripts. It allows Razorpay Checkout's script and frames and Supabase's live updates; test a real payment once Razorpay keys are added. `next.config.ts` adds HSTS, `Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
 - Per-visitor limits are counted in the `visitor_hits` table through the `visitor_take` function (`src/lib/limiter.ts`, `src/lib/ratelimit.ts`). Each kind is counted per browser (a random `tn_browser` cookie), per network (an IPv4 address or IPv6 /64) and per IPv6 /48 at three times the network limit; codes and orders are also counted per table code and network, and code tries per number and network. The numbers are in `visitorLimits`, `paidCodeLimits` and `placeLimits`. The limiter runs after the cheap checks, refused requests record nothing, and keys are keyed hashes; addresses are not stored.
 - If the limiter can't answer within 3 seconds, codes, code tries, staff sign-in and session refreshes are refused ("busy"), because each one costs money or touches Supabase Auth. Orders and payment steps fall back to a small per-server count, so a slow database doesn't stop a restaurant taking orders.
-- `/staff-view` (showcase only, needs `TABLENINE_DEMO=1` and `TABLENINE_STAFF_VIEW=1`): a read-only staff portal with the live kitchen board, menu and table QR codes. Guests show by initial only; notes and phone numbers are never shown.
+- `/staff-view` (showcase only, needs `TABLENINE_DEMO=1` and `TABLENINE_STAFF_VIEW=1`; no page links to it): a read-only staff portal with the live kitchen board, menu and table QR codes. Guests show by initial only; notes and phone numbers are never shown.
 - Abuse limits are counted in the database, not exact under heavy parallel load: per number, 3 codes every 10 minutes (demo) or 1 a minute and 6 a day (WhatsApp); 30 codes per table (90 per counter) every 10 minutes; with WhatsApp only, `WHATSAPP_DAILY_CODE_LIMIT` codes a day for the whole site (default 300); and 15 orders per table (60 per counter) every 10 minutes, not counting cancelled orders.
 - Staff sessions: `src/proxy.ts` touches Supabase Auth only on `/admin` pages (not `/admin/login`). A session cookie that isn't a well-formed Supabase session is deleted with no Auth call. A fresh session is checked against Supabase's signing keys, cached for 10 minutes. A session that needs refreshing is refreshed only within the per-network refresh limit. Server actions never refresh a session.
 - Server actions from another site get a 403 and bodies over 64 KB a 413 from the proxy; `next.config.ts` also caps action bodies at 64 KB. The Razorpay webhook refuses requests without a signature header or over 64 KB before reading the rest.
