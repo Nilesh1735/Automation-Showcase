@@ -1,8 +1,9 @@
 import { Suspense } from "react";
+import { allRecipes, stockList } from "@/lib/admin-data";
 import { readChoices } from "@/lib/core";
+import type { Category, MenuItem } from "@/lib/data";
 import { canManage, requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
-import type { Category, MenuItem } from "@/lib/data";
 import { MenuView } from "./MenuView";
 
 export default function MenuPage() {
@@ -18,13 +19,16 @@ export default function MenuPage() {
 
 async function MenuContent() {
   const staff = await requireStaff();
+  const manage = canManage(staff.role);
   const supabase = await staffClient();
-  const [categories, items] = await Promise.all([
+  const [categories, items, stock, recipes] = await Promise.all([
     supabase.from("categories").select("id, name, position").order("position"),
     supabase
       .from("menu_items")
       .select("id, category_id, name, description, price_paise, veg, available, position, image_url, choices")
-      .order("position")
+      .order("position"),
+    manage ? stockList() : Promise.resolve([]),
+    manage ? allRecipes() : Promise.resolve({})
   ]);
   if (categories.error || items.error) {
     return (
@@ -37,7 +41,9 @@ async function MenuContent() {
     <MenuView
       categories={(categories.data ?? []) as Category[]}
       items={(items.data ?? []).map((item): MenuItem => ({ ...item, choices: readChoices(item.choices) }))}
-      manage={canManage(staff.role)}
+      manage={manage}
+      stock={stock.filter((item) => item.active)}
+      recipes={recipes}
     />
   );
 }

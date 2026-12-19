@@ -1,11 +1,15 @@
 "use client";
 
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
 import { DishImage } from "@/components/DishImage";
 import { VegMark } from "@/components/VegMark";
+import type { RecipeLine, StockItem } from "@/lib/admin-data";
 import { choicesToText, formatPaise } from "@/lib/core";
 import type { Category, MenuItem } from "@/lib/data";
+import { unitNames } from "@/lib/stock";
 import {
   deleteCategoryAction,
   deleteItemAction,
@@ -13,6 +17,7 @@ import {
   saveItemAction,
   setAvailableAction
 } from "../../actions";
+import { saveRecipeAction } from "../../stock-actions";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Dialog } from "./Dialog";
 
@@ -25,11 +30,15 @@ type DialogState =
 export function MenuView({
   categories,
   items,
-  manage
+  manage,
+  stock,
+  recipes
 }: {
   categories: Category[];
   items: MenuItem[];
   manage: boolean;
+  stock: StockItem[];
+  recipes: Record<string, RecipeLine[]>;
 }) {
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [query, setQuery] = useState("");
@@ -262,6 +271,8 @@ export function MenuView({
           item={dialog.item}
           categories={categories}
           categoryId={dialog.categoryId}
+          stock={stock}
+          recipe={dialog.item ? recipes[dialog.item.id] : undefined}
           onClose={close}
           onDone={done}
         />
@@ -369,18 +380,23 @@ function ItemDialog({
   item,
   categories,
   categoryId,
+  stock,
+  recipe,
   onClose,
   onDone
 }: {
   item?: MenuItem;
   categories: Category[];
   categoryId?: string;
+  stock: StockItem[];
+  recipe?: RecipeLine[];
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
   return (
     <Dialog title={item ? `Edit ${item.name}` : "Add an item"} onClose={onClose}>
       <ItemForm item={item} categories={categories} categoryId={categoryId} onClose={onClose} onDone={onDone} />
+      {item && <RecipeEditor itemId={item.id} stock={stock} recipe={recipe ?? []} />}
     </Dialog>
   );
 }
@@ -532,6 +548,139 @@ function ItemForm({
       )}
       <FormButtons pending={pending} onClose={onClose} label={item ? "Save item" : "Add item"} />
     </form>
+  );
+}
+
+type RecipeRow = { key: number; stockItemId: string; quantity: string };
+
+function RecipeEditor({ itemId, stock, recipe }: { itemId: string; stock: StockItem[]; recipe: RecipeLine[] }) {
+  const router = useRouter();
+  const [nextKey, setNextKey] = useState(recipe.length);
+  const [rows, setRows] = useState<RecipeRow[]>(() =>
+    recipe.map((line, index) => ({ key: index, stockItemId: line.stock_item_id, quantity: String(line.quantity) }))
+  );
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const units = new Map(stock.map((entry) => [entry.id, entry.unit]));
+
+  function change(key: number, values: Partial<RecipeRow>) {
+    setMessage("");
+    setRows((current) => current.map((row) => (row.key === key ? { ...row, ...values } : row)));
+  }
+
+  function add() {
+    const first = stock[0];
+    if (!first) return;
+    setMessage("");
+    setRows((current) => [...current, { key: nextKey, stockItemId: first.id, quantity: "" }]);
+    setNextKey(nextKey + 1);
+  }
+
+  function save() {
+    setError("");
+    setMessage("");
+    start(async () => {
+      const result = await saveRecipeAction(
+        itemId,
+        rows.map((row) => ({ stockItemId: row.stockItemId, quantity: row.quantity }))
+      );
+      if (result.error) setError(result.error);
+      else {
+        setMessage("Recipe saved.");
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <section className="mt-6 border-t border-line pt-4" aria-labelledby="recipe-heading">
+      <h3 id="recipe-heading" className="font-semibold">
+        Stock used per portion
+      </h3>
+      <p className="mt-1 text-sm text-muted">
+        Each portion sold takes this from stock. Leave empty if you don&apos;t track this dish.
+      </p>
+      {stock.length === 0 ? (
+        <p className="mt-3 text-sm">
+          You have no stock items yet.{" "}
+          <Link href="/admin/inventory" className="font-medium underline">
+            Add them on the Stock page
+          </Link>
+          .
+        </p>
+      ) : (
+        <div className="mt-3 space-y-3">
+          {rows.map((row, index) => {
+            const unit = units.get(row.stockItemId);
+            return (
+              <div key={row.key} className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor={`recipe-item-${row.key}`} className="label">
+                    Stock item {index + 1}
+                  </label>
+                  <select
+                    id={`recipe-item-${row.key}`}
+                    className="field"
+                    value={row.stockItemId}
+                    onChange={(event) => change(row.key, { stockItemId: event.target.value })}
+                  >
+                    {stock.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                    {!unit && <option value={row.stockItemId}>Item no longer tracked</option>}
+                  </select>
+                </div>
+                <div className="w-24 shrink-0">
+                  <label htmlFor={`recipe-qty-${row.key}`} className="label">
+                    Quantity
+                  </label>
+                  <input
+                    id={`recipe-qty-${row.key}`}
+                    className="field"
+                    inputMode="decimal"
+                    value={row.quantity}
+                    onChange={(event) => change(row.key, { quantity: event.target.value })}
+                    autoComplete="off"
+                  />
+                </div>
+                <span className="flex min-h-11 w-12 shrink-0 items-center text-sm text-muted">
+                  {unit ? unitNames[unit] : ""}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-small min-h-11"
+                  onClick={() => {
+                    setMessage("");
+                    setRows((current) => current.filter((entry) => entry.key !== row.key));
+                  }}
+                  aria-label={`Remove stock item ${index + 1}`}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn btn-ghost btn-small min-h-11" onClick={add}>
+              <Plus className="size-4" aria-hidden="true" />
+              Add a stock item
+            </button>
+            <button type="button" className="btn btn-ink btn-small min-h-11" onClick={save} disabled={pending}>
+              {pending ? "Saving…" : "Save recipe"}
+            </button>
+          </div>
+          <p className="text-sm text-muted empty:hidden" aria-live="polite">
+            {message}
+          </p>
+          <p className="text-sm text-nonveg empty:hidden" role="alert">
+            {error}
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
 

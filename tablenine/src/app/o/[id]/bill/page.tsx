@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { choiceLines, formatPaise, orderLabel, placeName } from "@/lib/core";
-import { getOrderForDiner, getSettings } from "@/lib/data";
+import { getBillForOrder, getOrderForDiner, getSettings } from "@/lib/data";
 import { dinerMessage } from "@/lib/messages";
 import { billDateTime, billLines, billPaymentText, gstSplit } from "@/lib/payments";
 import { PrintButton } from "./PrintButton";
@@ -15,9 +15,13 @@ export default async function BillPage({ params, searchParams }: PageProps<"/o/[
   const token = typeof query.k === "string" ? query.k : "";
   const [order, settings] = await Promise.all([getOrderForDiner(id, token), getSettings()]);
   if (!order) notFound();
+  const invoice = order.invoice_id ? await getBillForOrder(order.invoice_id) : null;
+  const billed = invoice && !invoice.voided_at ? invoice : null;
+  const sharedBill = billed !== null && billed.kind !== "order";
   const bill = billLines(order);
-  const gst = gstSplit(bill.tax, settings.tax_percent, settings.tax_label);
-  const title = settings.gstin ? "Tax invoice" : "Bill";
+  const rate = order.tax_percent === null ? settings.tax_percent : Number(order.tax_percent);
+  const gst = gstSplit(bill.tax, rate, settings.tax_label);
+  const title = sharedBill ? "Order summary" : billed && settings.gstin ? "Tax invoice" : "Bill";
 
   return (
     <main className="mx-auto min-h-dvh max-w-md px-4 py-8 print:max-w-none print:p-0">
@@ -37,12 +41,18 @@ export default async function BillPage({ params, searchParams }: PageProps<"/o/[
         </header>
 
         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-1 border-y border-line py-3 text-sm">
+          {billed && (
+            <>
+              <dt className="text-muted">Bill no.</dt>
+              <dd className="text-right font-medium">{billed.number}</dd>
+            </>
+          )}
           <dt className="text-muted">Order</dt>
           <dd className="text-right font-medium">{orderLabel(order.number)}</dd>
           <dt className="text-muted">Date</dt>
           <dd className="text-right">{billDateTime(order.created_at)}</dd>
           <dt className="text-muted">Place</dt>
-          <dd className="text-right">{placeName(order.table_label, order.pickup)}</dd>
+          <dd className="text-right">{placeName(order.table_label, order.pickup, order.room)}</dd>
         </dl>
 
         <table className="mt-3 w-full text-sm tabular-nums">
@@ -119,8 +129,15 @@ export default async function BillPage({ params, searchParams }: PageProps<"/o/[
 
         <p className="mt-3 text-sm">
           <span className="text-muted">Payment: </span>
-          <span className="font-medium">{billPaymentText(order.payment_method, order.payment_status)}</span>
+          <span className="font-medium">
+            {billPaymentText(order.payment_method, order.payment_status, order.paid_via)}
+          </span>
         </p>
+        {sharedBill && (
+          <p className="mt-1 text-sm text-muted">
+            This order was billed together with others on bill {billed.number}. Ask the staff for that bill.
+          </p>
+        )}
         {order.status === "cancelled" && (
           <p className="mt-1 text-sm font-medium text-nonveg">This order was cancelled.</p>
         )}

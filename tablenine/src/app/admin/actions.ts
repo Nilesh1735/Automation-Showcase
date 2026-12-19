@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { sendBillWhenPaid } from "@/lib/bill";
 import {
   cleanText,
   isHexColor,
@@ -13,15 +14,17 @@ import {
   parseRupees,
   placeName
 } from "@/lib/core";
+import { staffMessage } from "@/lib/db-message";
 import { supabaseUrl } from "@/lib/env";
-import { requireManager, requireOwner, requireStaff } from "@/lib/staff";
-import { readStaffSession } from "@/lib/staff-session";
-import { turnstileRefusal } from "@/lib/turnstile";
-import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
-import { sendBillWhenPaid } from "@/lib/bill";
 import { limitMessage } from "@/lib/messages";
 import { hasAWayToPay, parseUpiSettings } from "@/lib/payment-settings";
+import { deskPaidVias } from "@/lib/payments";
 import { requestIp, takeVisitorHit } from "@/lib/ratelimit";
+import { staffRoles } from "@/lib/roles";
+import { requireManager, requireOwner, requireStaff } from "@/lib/staff";
+import { readStaffSession } from "@/lib/staff-session";
+import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
+import { turnstileRefusal } from "@/lib/turnstile";
 
 // Staff actions. Each one checks who is signed in, and runs as that person so the database's policies apply too.
 
@@ -114,24 +117,41 @@ export async function setOrderStatusAction(orderId: string, status: string) {
   if (!input.success) return failed();
   const supabase = await staffClient();
   const { error } = await supabase.from("orders").update({ status: input.data.status }).eq("id", input.data.orderId);
-  return error ? failed() : { error: "" };
+  return error ? failed(staffMessage(error, "That didn't save. Please try again.")) : { error: "" };
 }
 
-/** `inCash` records a UPI order the guest paid in cash at the counter as a counter payment. */
-export async function markPaidAction(orderId: string, inCash = false) {
+/**
+ * `inCash` records a UPI order the guest paid in cash at the counter as a counter payment. `via` records how a
+ * counter order was paid (cash, card or UPI at the counter); without it, the database records cash. Room orders are
+ * never marked paid here: they are settled together at checkout.
+ */
+export async function markPaidAction(orderId: string, inCash = false, via?: string) {
   await requireStaff();
   if (!z.uuid().safeParse(orderId).success) return failed();
+  const paidVia = via === undefined ? undefined : z.enum(deskPaidVias).safeParse(via);
+  if (paidVia && !paidVia.success) return failed();
   const supabase = await staffClient();
   const update = supabase
     .from("orders")
-    .update(inCash === true ? { payment_status: "paid", payment_method: "counter" } : { payment_status: "paid" })
-    .eq("id", orderId);
-  const { data, error } = await (inCash === true
-    ? update.eq("payment_method", "upi").in("payment_status", ["unpaid", "pending"])
-    : update.in("payment_status", ["unpaid", "pending", "failed"])
+    .update(
+      inCash === true
+        ? { payment_status: "paid", payment_method: "counter", paid_via: "cash" }
+        : { payment_status: "paid", ...(paidVia?.success ? { paid_via: paidVia.data } : {}) }
+    )
+    .eq("id", orderId)
+    .neq("payment_method", "room")
+    .neq("status", "cancelled");
+  const filtered =
+    inCash === true
+      ? update.eq("payment_method", "upi").in("payment_status", ["unpaid", "pending"])
+      : update.in("payment_status", ["unpaid", "pending", "failed"]);
+  const { data, error } = await (paidVia?.success && inCash !== true
+    ? filtered.eq("payment_method", "counter")
+    : filtered
   ).select("id");
   if (error) return failed();
   if (data && data.length > 0) sendBillWhenPaid(orderId);
+  revalidatePath("/admin/billing");
   return { error: "" };
 }
 
@@ -232,15 +252,25 @@ export async function deleteCategoryAction(categoryId: string) {
 export async function addTableAction(_state: FormState, form: FormData): Promise<FormState> {
   await requireManager();
   const label = cleanText(form.get("label"), 30);
-  const pickup = form.get("pickup") === "on";
+  // "kind" is table, counter (a pickup point) or room (a hotel room); older forms send a "pickup" checkbox.
+  const kind = String(form.get("kind") ?? (form.get("pickup") === "on" ? "counter" : "table"));
+  if (kind !== "table" && kind !== "counter" && kind !== "room") return failed();
+  const pickup = kind === "counter";
+  const room = kind === "room";
   if (!label)
-    return failed(pickup ? "Give the pickup point a name, like Counter." : "Give the table a name or number.");
+    return failed(
+      room
+        ? "Give the room its number, like 204."
+        : pickup
+          ? "Give the pickup point a name, like Counter."
+          : "Give the table a name or number."
+    );
   const supabase = await staffClient();
   const last = await supabase.from("dining_tables").select("position").order("position", { ascending: false }).limit(1);
-  const { error } = await supabase.from("dining_tables").insert({ label, pickup, position: afterLast(last) });
+  const { error } = await supabase.from("dining_tables").insert({ label, pickup, room, position: afterLast(last) });
   revalidatePath("/admin/tables");
-  if (error?.code === "23505") return failed(`There's already a table or counter called ${label}.`);
-  return error ? failed() : { error: "", done: `${placeName(label, pickup)} added.` };
+  if (error?.code === "23505") return failed(`There's already a table, counter or room called ${label}.`);
+  return error ? failed() : { error: "", done: `${placeName(label, pickup, room)} added.` };
 }
 
 export async function setTableActiveAction(tableId: string, active: boolean) {
@@ -311,6 +341,15 @@ const logoSchema = z.union([
     .regex(/^https:\/\/[^\s"'<>]+$/)
 ]);
 
+/** The letters before each bill number, like INV in INV/26-27/00001: 1 to 4 capital letters or digits. */
+function invoicePrefix(value: FormDataEntryValue | null) {
+  const text = String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .slice(0, 10);
+  return /^[A-Z0-9]{1,4}$/.test(text) ? text : "INV";
+}
+
 export async function saveSettingsAction(_state: FormState, form: FormData): Promise<FormState> {
   await requireManager();
   const color = String(form.get("brand_color") ?? "");
@@ -318,6 +357,8 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
   const discount = Number(form.get("welcome_discount_percent"));
   const logo = logoSchema.safeParse(String(form.get("logo_url") ?? "").trim());
   if (!logo.success) return failed("Use a logo link that starts with https://, or leave it empty.");
+  const review = logoSchema.safeParse(String(form.get("review_url") ?? "").trim());
+  if (!review.success) return failed("Use a review link that starts with https://, or leave it empty.");
   const upi = parseUpiSettings({
     pay_upi: form.get("pay_upi") === "on",
     upi_id: String(form.get("upi_id") ?? "").slice(0, 200),
@@ -339,6 +380,9 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     welcome_offer: cleanText(form.get("welcome_offer"), 120) || "10% off your first order",
     welcome_discount_percent: Number.isFinite(discount) ? Math.min(50, Math.max(0, Math.round(discount))) : 0,
     logo_url: logo.data || null,
+    pay_at_checkout: form.get("pay_at_checkout") === "on",
+    invoice_prefix: invoicePrefix(form.get("invoice_prefix")),
+    review_url: review.data,
     ...upi.value
   };
   if (!values.restaurant_name) return failed("Enter the name guests know you by.");
@@ -363,7 +407,7 @@ export async function setAcceptingOrdersAction(accepting: boolean) {
 
 /* Team (owner only) ---------------------------------------------------------------------------------------------- */
 
-const roleSchema = z.enum(["owner", "manager", "kitchen"]);
+const roleSchema = z.enum(staffRoles);
 
 /**
  * Adds a staff member with a temporary password that the owner types and passes on. They should change it from

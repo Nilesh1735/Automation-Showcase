@@ -3,10 +3,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { supabasePublishableKey, supabaseUrl } from "@/lib/env";
+import { canFrontDesk, canManage, type StaffRole } from "@/lib/roles";
 import { readStaffSession, signingKeysFor } from "@/lib/staff-session";
 import { staffClient } from "@/lib/supabase/server";
 
-export type StaffRole = "owner" | "manager" | "kitchen";
+export { canFrontDesk, canManage, type StaffRole };
 export type StaffMember = { userId: string; name: string; role: StaffRole; email: string };
 
 /**
@@ -45,9 +46,17 @@ export const requireStaff = cache(async (): Promise<StaffMember> => {
   return { userId, name: staff.name, role: staff.role as StaffRole, email: String(claims?.email ?? "") };
 });
 
+/** Owners and managers. Anyone else goes back to the orders board. */
 export async function requireManager() {
   const staff = await requireStaff();
-  if (staff.role === "kitchen") redirect("/admin/orders");
+  if (!canManage(staff.role)) redirect("/admin/orders");
+  return staff;
+}
+
+/** Owners, managers and front desk staff. */
+export async function requireFrontDesk() {
+  const staff = await requireStaff();
+  if (!canFrontDesk(staff.role)) redirect("/admin/orders");
   return staff;
 }
 
@@ -57,4 +66,8 @@ export async function requireOwner() {
   return staff;
 }
 
-export const canManage = (role: StaffRole) => role === "owner" || role === "manager";
+/** For server actions: the staff member if their role is allowed, or null, without redirecting. */
+export async function staffWithRole(allowed: (role: StaffRole) => boolean) {
+  const staff = await requireStaff();
+  return allowed(staff.role) ? staff : null;
+}

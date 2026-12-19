@@ -103,3 +103,29 @@ where id = 'de100000-0000-4000-8000-000000000019'
 insert into public.dining_tables (label, position, pickup) values
   ('Counter', 9, true)
 on conflict do nothing;
+
+-- Hotel rooms, stock and recipes: demo data for the room bill and inventory. Safe to run more than once.
+insert into public.dining_tables (label, code, position, room) values
+  ('101', 'de3000000000000000000101', 10, true),
+  ('102', 'de3000000000000000000102', 11, true),
+  ('201', 'de3000000000000000000201', 12, true)
+on conflict do nothing;
+
+insert into public.stock_items (id, name, unit, on_hand, reorder_level, mark_sold_out) values
+  ('de200000-0000-4000-8000-000000000001', 'Paneer', 'kg', 5, 1, true),
+  ('de200000-0000-4000-8000-000000000002', 'Milk', 'l', 20, 5, true),
+  ('de200000-0000-4000-8000-000000000003', 'Tea leaves', 'g', 1000, 200, false),
+  ('de200000-0000-4000-8000-000000000004', 'Basmati rice', 'kg', 15, 3, false),
+  ('de200000-0000-4000-8000-000000000005', 'Butter', 'kg', 3, 0.5, false),
+  ('de200000-0000-4000-8000-000000000006', 'Bottled water', 'pcs', 48, 12, false)
+on conflict do nothing;
+
+insert into public.recipe_lines (menu_item_id, stock_item_id, quantity) values
+  ('de100000-0000-4000-8000-000000000001', 'de200000-0000-4000-8000-000000000001', 0.2),
+  ('de100000-0000-4000-8000-000000000005', 'de200000-0000-4000-8000-000000000001', 0.15),
+  ('de100000-0000-4000-8000-000000000005', 'de200000-0000-4000-8000-000000000005', 0.02),
+  ('de100000-0000-4000-8000-000000000016', 'de200000-0000-4000-8000-000000000002', 0.15),
+  ('de100000-0000-4000-8000-000000000016', 'de200000-0000-4000-8000-000000000003', 5),
+  ('de100000-0000-4000-8000-000000000012', 'de200000-0000-4000-8000-000000000004', 0.15),
+  ('de100000-0000-4000-8000-000000000013', 'de200000-0000-4000-8000-000000000004', 0.2)
+on conflict (menu_item_id, stock_item_id) do nothing;

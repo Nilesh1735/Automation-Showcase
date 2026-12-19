@@ -147,7 +147,7 @@ function OrderCard({ order }: { order: Order }) {
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-lg font-semibold text-ink">
           #{String(order.number).padStart(3, "0")}{" "}
-          <span className="text-muted">{placeName(order.table_label, order.pickup)}</span>
+          <span className="text-muted">{placeName(order.table_label, order.pickup, order.room)}</span>
         </p>
         <time dateTime={order.created_at} className="text-sm text-muted">
           {timeFormat.format(new Date(order.created_at))}
@@ -174,6 +174,8 @@ function OrderCard({ order }: { order: Order }) {
         {order.offer_text && <span className="chip">First-visit offer</span>}
         {order.note && <span className="chip">Note for the kitchen</span>}
         {order.pickup && <span className="chip">Pickup</span>}
+        {order.room && <span className="chip">Room</span>}
+        {order.source === "staff" && <span className="chip">By staff</span>}
         {initial && <span className="text-muted">Guest {initial}</span>}
       </div>
     </article>
@@ -224,7 +226,7 @@ async function MenuList() {
 async function TableCodes() {
   const { data } = await serviceClient()
     .from("dining_tables")
-    .select("id, label, code, active, position, pickup")
+    .select("id, label, code, active, position, pickup, room")
     .eq("active", true)
     .order("position");
   const tables = await Promise.all(
@@ -245,7 +247,7 @@ async function TableCodes() {
             <div
               className="w-full max-w-40"
               role="img"
-              aria-label={`QR code for ${placeName(table.label, table.pickup)}`}
+              aria-label={`QR code for ${placeName(table.label, table.pickup, table.room)}`}
               // biome-ignore lint/security/noDangerouslySetInnerHtml: the SVG is generated on the server from our own table address
               dangerouslySetInnerHTML={{ __html: svg }}
             />
@@ -253,7 +255,7 @@ async function TableCodes() {
               href={`/t/${table.code}`}
               className="text-[15px] font-semibold text-ink underline-offset-4 hover:underline"
             >
-              {placeName(table.label, table.pickup)}
+              {placeName(table.label, table.pickup, table.room)}
             </Link>
           </li>
         ))}

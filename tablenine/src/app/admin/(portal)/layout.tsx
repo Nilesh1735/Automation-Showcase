@@ -7,7 +7,7 @@ import { AdminNav } from "./AdminNav";
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-soft">
-      <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur print:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-2.5">
           <Logo />
           <Suspense fallback={<div className="h-9 flex-1" />}>

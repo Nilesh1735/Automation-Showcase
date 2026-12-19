@@ -1,6 +1,18 @@
 "use client";
 
-import { Banknote, Check, ChevronLeft, CreditCard, Gift, Minus, Plus, QrCode, ShoppingBag, X } from "lucide-react";
+import {
+  Banknote,
+  BedDouble,
+  Check,
+  ChevronLeft,
+  CreditCard,
+  Gift,
+  Minus,
+  Plus,
+  QrCode,
+  ShoppingBag,
+  X
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -23,6 +35,7 @@ import {
   maxOrderUnits,
   orderTotals,
   orderUnitsText,
+  placeName,
   resolveChoices
 } from "@/lib/core";
 import type { Category, MenuItem, Settings } from "@/lib/data";
@@ -33,7 +46,8 @@ import {
   placeOrderAction,
   requestCodeAction,
   switchToCounterAction,
-  verifyCodeAction
+  verifyCodeAction,
+  verifyRoomPinAction
 } from "./actions";
 
 type Props = {
@@ -41,6 +55,8 @@ type Props = {
   tableLabel: string;
   /** A pickup point at the counter rather than a table: the guest collects the order. */
   pickup: boolean;
+  /** A hotel room: the guest pays now or adds the order to the room bill. */
+  room?: boolean;
   settings: Settings;
   categories: Category[];
   items: MenuItem[];
@@ -211,6 +227,7 @@ export function Ordering({
   tableCode,
   tableLabel,
   pickup,
+  room: isRoom = false,
   settings,
   categories,
   items,
@@ -220,7 +237,7 @@ export function Ordering({
 }: Props) {
   const router = useRouter();
   const storageKey = `tablenine:cart:${tableCode}`;
-  const place = pickup ? tableLabel : `Table ${tableLabel}`;
+  const place = placeName(tableLabel, pickup, isRoom);
   const [cart, setCart] = useState<Cart>({});
   const [vegOnly, setVegOnly] = useState(false);
   const [open, setOpen] = useState(false);
@@ -346,6 +363,7 @@ export function Ordering({
             settings={settings}
             tableLabel={tableLabel}
             pickup={pickup}
+            room={isRoom}
             showOffer={phoneCheck && settings.welcome_offer_enabled}
           />
           {demo && (
@@ -515,6 +533,7 @@ export function Ordering({
           tableCode={tableCode}
           place={place}
           pickup={pickup}
+          room={isRoom}
           settings={settings}
           lines={lines}
           subtotal={subtotal}
@@ -730,11 +749,13 @@ function WelcomeCard({
   settings,
   tableLabel,
   pickup,
+  room,
   showOffer
 }: {
   settings: Settings;
   tableLabel: string;
   pickup: boolean;
+  room: boolean;
   showOffer: boolean;
 }) {
   const titleId = useId();
@@ -742,10 +763,14 @@ function WelcomeCard({
   return (
     <section aria-labelledby={titleId} className="mt-4 rounded-2xl border border-accent/25 bg-accent/5 p-4">
       <h2 id={titleId} className="font-semibold">
-        {dinerMessage(pickup ? "welcomePickupTitle" : "welcomeTitle", { table: tableLabel, restaurant })}
+        {room
+          ? `Welcome. You're in ${placeName(tableLabel, false, true)}.`
+          : dinerMessage(pickup ? "welcomePickupTitle" : "welcomeTitle", { table: tableLabel, restaurant })}
       </h2>
       <p className="mt-1 text-sm text-muted">
-        {dinerMessage(pickup ? "welcomePickupBody" : "welcomeBody", { restaurant })}
+        {room
+          ? "Choose your dishes and order from your phone. We'll bring your order to your room."
+          : dinerMessage(pickup ? "welcomePickupBody" : "welcomeBody", { restaurant })}
       </p>
       {showOffer && <OfferBadge offer={settings.welcome_offer} label={dinerMessage("welcomeOfferLabel")} />}
       {showOffer && <p className="mt-2 text-sm text-muted">{dinerMessage("welcomeOfferHow")}</p>}
@@ -769,6 +794,8 @@ function OfferBadge({ offer, label }: { offer: string; label: string }) {
 
 /** The words on each way-to-pay card. Paying at the counter happens after the meal at a table, or on collecting. */
 function payOption(method: PaymentMethod, pickup: boolean) {
+  if (method === "room")
+    return { title: "Add to my room bill", hint: "Pay at checkout by cash, card or UPI.", icon: BedDouble };
   if (method === "upi")
     return { title: "Pay now by UPI", hint: "Scan the QR or open your UPI app on the next screen.", icon: QrCode };
   if (method === "online") return { title: "Pay online", hint: "Card or UPI, through Razorpay.", icon: CreditCard };
@@ -783,6 +810,7 @@ function Checkout({
   tableCode,
   place,
   pickup,
+  room: isRoom,
   settings,
   lines,
   subtotal,
@@ -797,6 +825,7 @@ function Checkout({
   /** "Table 4", or a pickup point's name such as "Counter". */
   place: string;
   pickup: boolean;
+  room: boolean;
   settings: Settings;
   lines: Line[];
   subtotal: number;
@@ -818,8 +847,22 @@ function Checkout({
   const [addNumber, setAddNumber] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const [check, setCheck] = useState<CheckState>({ step: "number", error: "" });
-  const payChoices = paymentChoices(settings);
+  const payChoices = paymentChoices(settings, isRoom);
   const [payment, setPayment] = useState<PaymentMethod>(payChoices[0] ?? "counter");
+  const proofKey = `tablenine:stay:${tableCode}`;
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [stayProof, setStayProof] = useState("");
+  useEffect(() => {
+    if (!isRoom) return;
+    try {
+      const saved = sessionStorage.getItem(proofKey);
+      if (saved) setStayProof(saved);
+    } catch {
+      // Storage is off in this browser: the guest types the PIN for each order.
+    }
+  }, [isRoom, proofKey]);
+  const [checkingPin, startCheckingPin] = useTransition();
   const [error, setError] = useState("");
   const [paymentStuck, setPaymentStuck] = useState<PendingPayment | null>(null);
   const [pending, startTransition] = useTransition();
@@ -918,12 +961,41 @@ function Checkout({
     );
   };
 
+  const forgetProof = () => {
+    setStayProof("");
+    setPin("");
+    try {
+      sessionStorage.removeItem(proofKey);
+    } catch {
+      // Nothing to clear.
+    }
+  };
+
+  const checkPin = () =>
+    startCheckingPin(async () => {
+      setPinError("");
+      try {
+        const result = await verifyRoomPinAction(tableCode, pin);
+        if (!result.ok) return setPinError(result.error);
+        setStayProof(result.value.proof);
+        setPin("");
+        try {
+          sessionStorage.setItem(proofKey, result.value.proof);
+        } catch {
+          // The proof still works for this order.
+        }
+      } catch {
+        setPinError(offline);
+      }
+    });
+
   const statusPath = (orderId: string, token: string) => `/o/${orderId}?k=${token}&t=${tableCode}`;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setError("");
     setCodeWork(null);
+    if (payment === "room" && !stayProof) return setError("Please check your room PIN first.");
     attempt(
       async () => {
         const result = await placeOrderAction({
@@ -931,11 +1003,15 @@ function Checkout({
           cart: lines.map((line) => ({ itemId: line.item.id, quantity: line.quantity, choices: line.choices })),
           note,
           payment,
+          stayProof: payment === "room" ? stayProof : null,
           guest: check.step === "checked" ? { name, phone: check.phone, proof: check.proof, optIn } : null,
           turnstileToken: await human.getToken()
         });
         human.reset();
-        if (!result.ok) return setError(result.error);
+        if (!result.ok) {
+          if (payment === "room") forgetProof();
+          return setError(result.error);
+        }
         const { orderId, token, checkout } = result.value;
         const path = statusPath(orderId, token);
         if (!checkout) return onPlaced(path);
@@ -949,7 +1025,11 @@ function Checkout({
     setError("");
     if (!(await loadRazorpay()) || !window.Razorpay) {
       setPaymentStuck({ orderId, token, path, checkout });
-      return setError("We couldn't open online payment. You can pay at the counter instead.");
+      return setError(
+        isRoom
+          ? "We couldn't open online payment. You can pay the staff when your order arrives."
+          : "We couldn't open online payment. You can pay at the counter instead."
+      );
     }
     const razorpay = new window.Razorpay({
       key: checkout.keyId,
@@ -980,7 +1060,11 @@ function Checkout({
         ondismiss: () => {
           razorpayOpen.current = false;
           setPaymentStuck({ orderId, token, path, checkout });
-          setError("Payment wasn't finished. Try again, or pay at the counter.");
+          setError(
+            isRoom
+              ? "Payment wasn't finished. Try again, or pay the staff when your order arrives."
+              : "Payment wasn't finished. Try again, or pay at the counter."
+          );
         }
       }
     });
@@ -1218,6 +1302,14 @@ function Checkout({
               </fieldset>
             )}
 
+            {isRoom && payChoices.length === 0 && (
+              <p
+                className="mt-5 rounded-xl border border-nonveg/30 bg-nonveg/5 px-3 py-2 text-sm text-nonveg"
+                role="alert"
+              >
+                Room service ordering isn't available right now. Please call the front desk.
+              </p>
+            )}
             {payChoices.length > 1 && (
               <fieldset className="mt-5">
                 <legend className="label">How would you like to pay?</legend>
@@ -1248,6 +1340,63 @@ function Checkout({
                   })}
                 </div>
               </fieldset>
+            )}
+            {payment === "room" && payChoices.includes("room") && (
+              <div className="mt-4">
+                {stayProof ? (
+                  <p className="flex flex-wrap items-center gap-x-3 text-sm" aria-live="polite">
+                    <span className="flex items-start gap-2">
+                      <Check className="mt-0.5 size-4 shrink-0 text-veg" aria-hidden />
+                      PIN checked. Orders go on your room bill.
+                    </span>
+                    <button
+                      type="button"
+                      className="min-h-11 cursor-pointer text-sm font-semibold underline underline-offset-4"
+                      onClick={forgetProof}
+                    >
+                      Use a different PIN
+                    </button>
+                  </p>
+                ) : (
+                  <>
+                    {payChoices.length === 1 && (
+                      <p className="mb-3 text-sm text-muted">
+                        Orders go on your room bill. You pay at checkout by cash, card or UPI.
+                      </p>
+                    )}
+                    <label htmlFor="room-pin" className="label">
+                      Room PIN from the front desk
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="room-pin"
+                        className="field font-mono tracking-[0.3em]"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={4}
+                        value={pin}
+                        onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))}
+                        onKeyDown={enterTo(checkPin, pin.length === 4 && !checkingPin)}
+                        aria-invalid={pinError ? true : undefined}
+                        aria-describedby={pinError ? "room-pin-error" : undefined}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ink shrink-0"
+                        onClick={checkPin}
+                        disabled={checkingPin || pin.length !== 4}
+                      >
+                        {checkingPin ? "Checking…" : "Check PIN"}
+                      </button>
+                    </div>
+                    {pinError && (
+                      <p id="room-pin-error" className="mt-2 text-sm text-nonveg" role="alert">
+                        {pinError}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
             )}
             {payChoices.length === 1 && payment === "upi" && (
               <p className="mt-5 text-sm text-muted">You pay by UPI on the next screen, after you place the order.</p>
@@ -1300,14 +1449,16 @@ function Checkout({
                   Try paying again
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={payAtCounter} disabled={pending}>
-                  Pay at the counter
+                  {isRoom ? "Pay the staff when it arrives" : "Pay at the counter"}
                 </button>
               </div>
             ) : (
               <button
                 type="submit"
                 className="btn btn-primary h-13 w-full text-base"
-                disabled={pending || !settings.accepting_orders}
+                disabled={
+                  pending || !settings.accepting_orders || payChoices.length === 0 || (payment === "room" && !stayProof)
+                }
               >
                 {pending && codeWork === null
                   ? "Placing your order…"

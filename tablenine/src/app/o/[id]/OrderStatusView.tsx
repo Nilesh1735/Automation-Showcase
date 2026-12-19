@@ -2,6 +2,7 @@
 
 import {
   Banknote,
+  BedDouble,
   Check,
   ChefHat,
   CircleCheck,
@@ -12,6 +13,7 @@ import {
   Share2,
   ShoppingBag,
   Smartphone,
+  Star,
   UtensilsCrossed
 } from "lucide-react";
 import Link from "next/link";
@@ -19,12 +21,12 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { VegMark } from "@/components/VegMark";
 import {
   choiceLines,
-  dinerStatus,
   finishedName,
   formatPaise,
+  guestStatusText,
   type OrderStatus,
   orderLabel,
-  pickupStatus
+  placeName
 } from "@/lib/core";
 import type { Order } from "@/lib/data";
 import { dinerMessage } from "@/lib/messages";
@@ -32,6 +34,7 @@ import {
   billSummaryText,
   guestView,
   normalPollMs,
+  type PaidVia,
   type PaymentMethod,
   type PaymentStatus,
   pollInterval,
@@ -40,17 +43,22 @@ import {
 import type { UpiPanel } from "@/lib/upi";
 import { markUpiSentAction } from "./actions";
 
-const stepsFor = (pickup: boolean): { status: OrderStatus; label: string; icon: typeof Check }[] => [
+const stepsFor = (pickup: boolean, room: boolean): { status: OrderStatus; label: string; icon: typeof Check }[] => [
   { status: "placed", label: "Received", icon: Check },
   { status: "preparing", label: "Preparing", icon: CookingPot },
   { status: "ready", label: "Ready", icon: ChefHat },
-  { status: "served", label: finishedName(pickup), icon: pickup ? ShoppingBag : UtensilsCrossed }
+  { status: "served", label: finishedName(pickup, room), icon: pickup ? ShoppingBag : UtensilsCrossed }
 ];
 
 /** A page left open stops asking for updates after this long. */
 const maxPollingMs = 3 * 60 * 60_000;
 
-type Live = { status: OrderStatus; payment_status: PaymentStatus; payment_method: PaymentMethod };
+type Live = {
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  payment_method: PaymentMethod;
+  paid_via: PaidVia | null;
+};
 
 function readLive(value: unknown, current: Live): Live {
   const data = value as Partial<Live> | null;
@@ -58,7 +66,8 @@ function readLive(value: unknown, current: Live): Live {
   return {
     status: data.status,
     payment_status: data.payment_status,
-    payment_method: typeof data.payment_method === "string" ? data.payment_method : current.payment_method
+    payment_method: typeof data.payment_method === "string" ? data.payment_method : current.payment_method,
+    paid_via: typeof data.paid_via === "string" ? data.paid_via : (data.paid_via ?? current.paid_via)
   };
 }
 
@@ -70,6 +79,7 @@ export function OrderStatusView({
   taxLabel,
   upi,
   billUrl,
+  reviewUrl,
   demo
 }: {
   order: Order;
@@ -81,17 +91,20 @@ export function OrderStatusView({
   upi: UpiPanel | null;
   /** The full address of this order's bill, for sharing. */
   billUrl: string;
+  /** Where guests rate the venue, offered once the order is complete. Empty hides it. */
+  reviewUrl: string;
   /** The showcase: the UPI panel asks guests not to send money. */
   demo: boolean;
 }) {
   const [live, setLive] = useState<Live>({
     status: order.status,
     payment_status: order.payment_status,
-    payment_method: order.payment_method
+    payment_method: order.payment_method,
+    paid_via: order.paid_via
   });
   const [sendError, setSendError] = useState("");
   const [sending, startSending] = useTransition();
-  const view = guestView(live);
+  const view = guestView({ ...live, room: order.room });
   const pollStart = useRef<number | null>(null);
   const waitingSince = useRef<number | null>(null);
   const liveRef = useRef(live);
@@ -111,7 +124,7 @@ export function OrderStatusView({
     let timer: number | undefined;
     let stopped = false;
     const next = () => {
-      const delay = pollInterval(guestView(liveRef.current), waitingSince.current, Date.now());
+      const delay = pollInterval(guestView({ ...liveRef.current, room: order.room }), waitingSince.current, Date.now());
       if (stopped || delay === null || Date.now() - (pollStart.current ?? 0) > maxPollingMs) return;
       timer = window.setTimeout(tick, delay);
     };
@@ -134,7 +147,7 @@ export function OrderStatusView({
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [order.id, token, view.polling, view.payment.kind]);
+  }, [order.id, order.room, token, view.polling, view.payment.kind]);
 
   const iPaid = () =>
     startSending(async () => {
@@ -150,7 +163,7 @@ export function OrderStatusView({
       }
     });
 
-  const steps = stepsFor(order.pickup);
+  const steps = stepsFor(order.pickup, order.room);
   const reached = steps.findIndex((step) => step.status === live.status);
   const billPath = `/o/${order.id}/bill?k=${token}`;
   const shareLink = whatsAppShareLink(
@@ -168,24 +181,43 @@ export function OrderStatusView({
       <p className="text-sm font-medium text-muted">{restaurantName}</p>
       <h1 className="mt-1 text-3xl font-semibold tracking-tight">Order {orderLabel(order.number)}</h1>
       <p className="mt-1 text-muted">
-        {order.pickup ? `${order.table_label}. Show this number when you collect.` : `Table ${order.table_label}`}
+        {order.pickup
+          ? `${order.table_label}. Show this number when you collect.`
+          : placeName(order.table_label, false, order.room)}
       </p>
 
       {view.stage === "complete" ? (
         <section className="card mt-6 p-5 text-center" aria-live="polite">
           <CircleCheck className="mx-auto size-12 text-veg" aria-hidden />
           <h2 className="mt-2 text-2xl font-semibold tracking-tight">Order complete</h2>
-          <p className="mt-1 text-muted">{finishedName(order.pickup)} and paid. Thank you.</p>
+          <p className="mt-1 text-muted">
+            {view.payment.kind === "room"
+              ? `${finishedName(order.pickup, order.room)}. ${view.payment.text}`
+              : `${finishedName(order.pickup, order.room)} and paid. Thank you.`}
+          </p>
           {view.payment.kind === "paid" && <p className="mt-1 text-sm font-medium text-veg">{view.payment.text}</p>}
           <Link href={billPath} className="btn btn-ink mt-4 w-full">
             <ReceiptText className="size-4" aria-hidden />
             View bill
           </Link>
+          {reviewUrl && (
+            <div className="mt-5 border-t border-line pt-5">
+              <h3 className="font-semibold">How was everything?</h3>
+              <p className="mt-1 flex justify-center gap-1 text-amber-500" aria-hidden>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <Star key={n} className="size-6 fill-current" />
+                ))}
+              </p>
+              <a href={reviewUrl} target="_blank" rel="noopener noreferrer" className="btn btn-ghost mt-3 w-full">
+                Rate us on Google
+              </a>
+            </div>
+          )}
         </section>
       ) : (
         <section className="card mt-6 p-5">
           <p className="text-lg font-semibold" aria-live="polite">
-            {(order.pickup ? pickupStatus : dinerStatus)[live.status]}
+            {guestStatusText(live.status, { pickup: order.pickup, room: order.room })}
           </p>
           {live.status !== "cancelled" && (
             <ol className="mt-5 grid grid-cols-4 gap-1">
@@ -233,11 +265,21 @@ export function OrderStatusView({
                   {view.payment.text}
                 </h2>
                 <p className="text-sm text-muted">
-                  {order.pickup
-                    ? "Cash, card or UPI when you collect your order."
-                    : "Cash, card or UPI after your meal."}
+                  {order.room
+                    ? "Cash, card or UPI when your order reaches your room."
+                    : order.pickup
+                      ? "Cash, card or UPI when you collect your order."
+                      : "Cash, card or UPI after your meal."}
                 </p>
               </div>
+            </div>
+          )}
+          {view.payment.kind === "room" && (
+            <div className="flex items-center gap-3">
+              <BedDouble className="size-8 shrink-0 text-muted" aria-hidden />
+              <h2 id="pay-title" className="text-lg font-semibold">
+                {view.payment.text}
+              </h2>
             </div>
           )}
           {view.payment.kind === "refunded" && (

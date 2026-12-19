@@ -5,6 +5,7 @@ import { maxChoiceGroups, maxChoiceOptions, maxLineQuantity, maxLines } from "@/
 import { confirmPayment, placeOrder, requestCode, switchToCounter, verifyCode } from "@/lib/diner";
 import { limitMessage } from "@/lib/messages";
 import { takeVisitorHit } from "@/lib/ratelimit";
+import { verifyRoomPin } from "@/lib/stays";
 
 // Server actions are public endpoints: every input is checked here before it reaches lib/diner.ts.
 
@@ -25,6 +26,12 @@ export async function verifyCodeAction(phone: string, code: string) {
   return input.success ? verifyCode(input.data.phone, input.data.code) : invalid;
 }
 
+/** Hotel rooms: the guest types the PIN the front desk gave them, once, to use the room bill. */
+export async function verifyRoomPinAction(tableCode: string, pin: string) {
+  const input = z.object({ tableCode: short(64), pin: short(8) }).safeParse({ tableCode, pin });
+  return input.success ? verifyRoomPin(input.data.tableCode, input.data.pin) : invalid;
+}
+
 const orderSchema = z.object({
   tableCode: short(64),
   cart: z
@@ -41,8 +48,9 @@ const orderSchema = z.object({
     .min(1)
     .max(maxLines),
   note: short(400),
-  payment: z.enum(["counter", "online", "upi"]),
+  payment: z.enum(["counter", "online", "upi", "room"]),
   guest: z.object({ name: short(80), phone: short(20), proof: short(200), optIn: z.boolean() }).nullable(),
+  stayProof: short(200).nullable().optional(),
   turnstileToken: turnstile
 });
 

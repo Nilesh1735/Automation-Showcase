@@ -49,6 +49,7 @@ export function AddStaffForm() {
         </label>
         <select id="staff-role" name="role" className="field" defaultValue="kitchen">
           <option value="kitchen">Kitchen: orders and menu availability</option>
+          <option value="cashier">Front desk / cashier: also billing, rooms and staff orders</option>
           <option value="manager">Manager: also guests, tables and settings</option>
           <option value="owner">Owner: everything, including the team</option>
         </select>
