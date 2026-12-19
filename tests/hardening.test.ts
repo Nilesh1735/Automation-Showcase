@@ -319,3 +319,21 @@ describe("calls that work on Cloudflare Workers", () => {
     expect(await graph("123", { token: "t" })).toEqual({ ok: true, data: { id: "123" } });
   });
 });
+
+describe("Meta token errors", () => {
+  it("keeps Meta's reason so staff can see why the token stopped working", async () => {
+    const { explainGraphError } = await import("@/lib/meta/graph");
+    const message = explainGraphError({
+      status: 400,
+      code: 190,
+      subcode: 460,
+      message:
+        "Error validating access token: The session has been invalidated because the user changed their password."
+    });
+    expect(message).toContain("the user changed their password");
+    expect(message).toContain("Connect again in settings.");
+    expect(explainGraphError({ status: 400, code: 190, subcode: 0, message: "" })).toBe(
+      "Meta says the access token has expired or was revoked. Connect again in settings."
+    );
+  });
+});
