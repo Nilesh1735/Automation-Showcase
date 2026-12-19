@@ -163,7 +163,7 @@ export const showcaseEntries: ShowcaseEntry[] = [
     liveUrl: "https://tablenine.automation.agentninestudio.com/",
     addressBar: "TableNine",
     kind: "site",
-    tryLive: "Open the staff view on one screen, order from a table on your phone and watch the order reach the kitchen board.",
+    tryLive: "Scan a table's or a room's code with your phone and order from the menu.",
     builtWith: "Next.js, Supabase and Cloudflare",
     public: true
   },

@@ -4,6 +4,7 @@ import {
   BedDouble,
   Boxes,
   ChefHat,
+  LayoutDashboard,
   LogOut,
   Megaphone,
   QrCode,
@@ -19,6 +20,12 @@ import type { StaffRole } from "@/lib/staff";
 import { signOutAction } from "../actions";
 
 const links = [
+  {
+    href: "/admin/dashboard",
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    roles: ["owner", "manager"]
+  },
   {
     href: "/admin/orders",
     label: "Orders",

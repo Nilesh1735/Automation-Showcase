@@ -1,4 +1,4 @@
-import { ArrowRight, QrCode } from "lucide-react";
+import { QrCode } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -7,17 +7,17 @@ import { contactQrSvg } from "@/components/qr-stand/qr";
 import { loadStandBrand } from "@/components/qr-stand/standBrand";
 import { StandPreview } from "@/components/qr-stand/StandPreview";
 import { placeName } from "@/lib/core";
-import { isDemo, staffViewPublic } from "@/lib/env";
+import { isDemo } from "@/lib/env";
 import { tableQrSvg } from "@/lib/qr";
 import { serviceClient } from "@/lib/supabase/server";
 
-/** Every active table's and pickup point's QR code, read live so a replaced code shows its current one. */
+/** Every active table's, pickup point's and room's QR code, read live so a replaced code shows its current one. */
 async function TableCodes() {
-  let tables: { label: string; code: string; pickup: boolean }[] = [];
+  let tables: { label: string; code: string; pickup: boolean; room: boolean }[] = [];
   try {
     const { data } = await serviceClient()
       .from("dining_tables")
-      .select("label, code, pickup")
+      .select("label, code, pickup, room")
       .eq("active", true)
       .order("position");
     tables = data ?? [];
@@ -37,11 +37,13 @@ async function TableCodes() {
             <span
               className="block w-full [&>svg]:h-auto [&>svg]:w-full"
               role="img"
-              aria-label={`QR code for ${placeName(table.label, table.pickup)}`}
+              aria-label={`QR code for ${placeName(table.label, table.pickup, table.room)}`}
               // biome-ignore lint/security/noDangerouslySetInnerHtml: the SVG is generated on the server from our own table address
               dangerouslySetInnerHTML={{ __html: table.svg }}
             />
-            <span className="text-[15px] font-semibold text-ink">{placeName(table.label, table.pickup)}</span>
+            <span className="text-[15px] font-semibold text-ink">
+              {placeName(table.label, table.pickup, table.room)}
+            </span>
           </Link>
         </li>
       ))}
@@ -95,16 +97,9 @@ function Showcase() {
           QR ordering, billing and stock for restaurants, cafes and hotels
         </h1>
         <p className="max-w-xl text-lg leading-snug text-muted">
-          Scan the code on a table, the counter or a hotel room with your phone and order. Open the staff view on this
-          screen to watch the order reach the kitchen board.
+          Scan the code on a table, the counter or a hotel room with your phone and order.
         </p>
         <div className="flex flex-wrap gap-3">
-          {staffViewPublic() && (
-            <Link href="/staff-view" className="btn btn-ink">
-              Open the staff view
-              <ArrowRight className="size-4" aria-hidden />
-            </Link>
-          )}
           <Link href="/admin/login" className="btn btn-ghost">
             Staff sign-in
           </Link>
