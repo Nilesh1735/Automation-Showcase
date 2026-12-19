@@ -25,7 +25,7 @@ function sinceText(iso: string) {
   });
 }
 
-export function RoomsBoard({ rooms }: { rooms: RoomRow[] }) {
+export function RoomsBoard({ rooms, defaultRatePaise }: { rooms: RoomRow[]; defaultRatePaise: number }) {
   const router = useRouter();
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState("");
@@ -79,11 +79,21 @@ export function RoomsBoard({ rooms }: { rooms: RoomRow[] }) {
                     <p className="font-semibold">{stay.guest_name}</p>
                     <p className="text-muted">Since {sinceText(stay.opened_at)}</p>
                     <p className="mt-1">
-                      Owed so far: <span className="font-semibold">{formatPaise(room.unpaidPaise)}</span>
+                      Room:{" "}
+                      {stay.room_rate_paise > 0
+                        ? `${room.roomNights} ${room.roomNights === 1 ? "night" : "nights"} x ${formatPaise(stay.room_rate_paise)}`
+                        : "not on this bill"}
+                    </p>
+                    <p>
+                      Food: {formatPaise(room.foodPaise)}
                       <span className="text-muted">
                         {" "}
-                        ({room.unpaidCount} {room.unpaidCount === 1 ? "order" : "orders"})
+                        ({room.foodCount} {room.foodCount === 1 ? "order" : "orders"})
                       </span>
+                    </p>
+                    <p className="mt-1">
+                      Owed so far: <span className="font-semibold">{formatPaise(room.roomPaise + room.foodPaise)}</span>
+                      {room.roomPaise > 0 && <span className="text-muted"> with tax</span>}
                     </p>
                   </div>
                   <div className="mt-auto grid grid-cols-2 gap-2">
@@ -124,7 +134,14 @@ export function RoomsBoard({ rooms }: { rooms: RoomRow[] }) {
         })}
       </ul>
 
-      {view?.kind === "checkin" && <CheckInDialog room={view.room} onClose={() => setView(null)} onDone={close} />}
+      {view?.kind === "checkin" && (
+        <CheckInDialog
+          room={view.room}
+          defaultRatePaise={defaultRatePaise}
+          onClose={() => setView(null)}
+          onDone={close}
+        />
+      )}
       {view?.kind === "pin" && (
         <Dialog title={`${placeName(view.room.label, false, true)} PIN`} onClose={close}>
           <PinBlock pin={view.pin} />
@@ -178,9 +195,20 @@ function PinBlock({ pin }: { pin: string }) {
   );
 }
 
-function CheckInDialog({ room, onClose, onDone }: { room: RoomRow; onClose: () => void; onDone: () => void }) {
+function CheckInDialog({
+  room,
+  defaultRatePaise,
+  onClose,
+  onDone
+}: {
+  room: RoomRow;
+  defaultRatePaise: number;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [rate, setRate] = useState(String(defaultRatePaise / 100));
   const [error, setError] = useState("");
   const [pin, setPin] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -190,7 +218,7 @@ function CheckInDialog({ room, onClose, onDone }: { room: RoomRow; onClose: () =
     event.preventDefault();
     setError("");
     start(async () => {
-      const result = await checkInAction(room.id, name, phone);
+      const result = await checkInAction(room.id, name, phone, rate);
       if (result.error || !result.value) setError(result.error || "Couldn't check in.");
       else setPin(result.value.pin);
     });
@@ -241,6 +269,24 @@ function CheckInDialog({ room, onClose, onDone }: { room: RoomRow; onClose: () =
           />
           <p className="mt-1 text-xs text-muted">For your records. Not shared.</p>
         </div>
+        <div>
+          <label htmlFor="room-rate" className="text-sm font-medium">
+            Room price per night (₹)
+          </label>
+          <input
+            id="room-rate"
+            className="field mt-1"
+            inputMode="decimal"
+            value={rate}
+            onChange={(event) => setRate(event.target.value)}
+            required
+            autoComplete="off"
+            aria-describedby="room-rate-hint"
+          />
+          <p id="room-rate-hint" className="mt-1 text-xs text-muted">
+            Before tax. Goes on the checkout bill for each night. Enter 0 if you bill the room elsewhere.
+          </p>
+        </div>
         {error && (
           <p className="text-sm text-nonveg" role="alert">
             {error}
@@ -250,7 +296,7 @@ function CheckInDialog({ room, onClose, onDone }: { room: RoomRow; onClose: () =
           <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary min-h-11" disabled={pending || !name.trim()}>
+          <button type="submit" className="btn btn-primary min-h-11" disabled={pending || !name.trim() || !rate.trim()}>
             {pending ? "Working…" : "Check in"}
           </button>
         </div>

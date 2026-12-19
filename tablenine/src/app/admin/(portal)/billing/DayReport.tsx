@@ -4,19 +4,21 @@ import { formatPaise } from "@/lib/core";
 import { paidVias, paidViaText } from "@/lib/payments";
 
 export function DayReport({ report, day, gst }: { report: Report; day: string; gst: boolean }) {
-  const sgst = Math.floor(report.tax / 2);
-  const cgst = report.tax - sgst;
+  const tax = report.tax + report.roomTax;
+  const sgst = Math.floor(tax / 2);
+  const cgst = tax - sgst;
   const rows: [string, string][] = [
     ["Bills", String(report.count)],
     ["Voided", String(report.voided)],
-    ["Subtotal", formatPaise(report.subtotal)],
+    [report.roomCharge > 0 ? "Food" : "Subtotal", formatPaise(report.subtotal)],
     ["Discounts", formatPaise(report.discount)],
+    ...(report.roomCharge > 0 ? ([["Rooms", formatPaise(report.roomCharge)]] as [string, string][]) : []),
     ...(gst
       ? ([
           ["CGST", formatPaise(cgst)],
           ["SGST", formatPaise(sgst)]
         ] as [string, string][])
-      : ([["Tax", formatPaise(report.tax)]] as [string, string][])),
+      : ([["Tax", formatPaise(tax)]] as [string, string][])),
     ["Total", formatPaise(report.total)]
   ];
   return (

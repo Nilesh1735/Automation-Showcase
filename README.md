@@ -111,7 +111,7 @@ Cloudflare Pages: build command `npm run build`, output directory `out`. See [GO
 
 ### TableNine (`tablenine/`)
 
-TableNine, the QR table ordering app, is a separate Next.js app with its own packages, database (Supabase) and server. It is not part of the static export: the showcase's typecheck and lint skip the folder. It runs as its own Cloudflare Worker, `tablenine-demo`, at `tablenine.automation.agentninestudio.com`, built from this repo with the root directory set to `tablenine`. Setup, settings and secrets are in [tablenine/README.md](tablenine/README.md#live-demo-on-cloudflare).
+TableNine, the QR ordering, billing and stock app for restaurants, cafes and hotels, is a separate Next.js app with its own packages, database (Supabase) and server. It is not part of the static export: the showcase's typecheck and lint skip the folder. It runs as its own Cloudflare Worker, `tablenine-demo`, at `tablenine.automation.agentninestudio.com`, built from this repo with the root directory set to `tablenine`. Setup, settings and secrets are in [tablenine/README.md](tablenine/README.md#live-demo-on-cloudflare).
 
 The Worker builds from `main` (Worker settings, Builds), so merging a change to `tablenine/` redeploys it.
 

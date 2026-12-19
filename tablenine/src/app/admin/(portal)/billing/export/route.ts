@@ -42,6 +42,13 @@ export async function GET(request: Request) {
       "cgst",
       "sgst",
       "tax",
+      "room_nights",
+      "room_rate",
+      "room_charge",
+      "room_tax_rate",
+      "room_cgst",
+      "room_sgst",
+      "room_tax",
       "total",
       "paid_via",
       "voided",
@@ -51,6 +58,11 @@ export async function GET(request: Request) {
   for (const invoice of [...invoices].reverse()) {
     const at = new Date(invoice.created_at);
     const split = invoice.tax_percent === null ? null : gstSplit(invoice.tax_paise, invoice.tax_percent, taxLabel);
+    const room = invoice.room_charge_paise > 0;
+    const roomSplit =
+      room && invoice.room_tax_percent !== null
+        ? gstSplit(invoice.room_tax_paise, invoice.room_tax_percent, taxLabel)
+        : null;
     rows.push(
       csvRow([
         invoice.number,
@@ -66,6 +78,13 @@ export async function GET(request: Request) {
         split ? rupeesCell(split.cgst) : "",
         split ? rupeesCell(split.sgst) : "",
         rupeesCell(invoice.tax_paise),
+        room ? invoice.room_nights : "",
+        room && invoice.room_rate_paise !== null ? rupeesCell(invoice.room_rate_paise) : "",
+        room ? rupeesCell(invoice.room_charge_paise) : "",
+        room && invoice.room_tax_percent !== null ? String(invoice.room_tax_percent) : "",
+        roomSplit ? rupeesCell(roomSplit.cgst) : "",
+        roomSplit ? rupeesCell(roomSplit.sgst) : "",
+        room ? rupeesCell(invoice.room_tax_paise) : "",
         rupeesCell(invoice.total_paise),
         paidViaText(invoice.paid_via),
         invoice.voided_at ? "yes" : "",

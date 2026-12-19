@@ -70,8 +70,34 @@ async function newOrder(
   return id;
 }
 
-async function openStay(room: string) {
-  return one<{ stay_id: string; pin: string }>("select * from public.open_stay($1, 'Test Guest', '', null)", [room]);
+/** A check-in at a room price per night; 0 by default, so only the room charge tests put the room on the bill. */
+async function openStay(room: string, ratePaise = 0) {
+  return one<{ stay_id: string; pin: string }>("select * from public.open_stay($1, 'Test Guest', '', null, $2)", [
+    room,
+    ratePaise
+  ]);
+}
+
+type StayInvoice = {
+  kind: string;
+  subtotal_paise: number;
+  tax_paise: number;
+  tax_percent: string | null;
+  total_paise: number;
+  room_nights: number | null;
+  room_rate_paise: number | null;
+  room_charge_paise: number;
+  room_tax_percent: string | null;
+  room_tax_paise: number;
+};
+
+async function stayInvoice(invoiceId: string) {
+  return one<StayInvoice>(
+    `select kind, subtotal_paise, tax_paise, tax_percent, total_paise, room_nights, room_rate_paise, room_charge_paise,
+            room_tax_percent, room_tax_paise
+       from public.invoices where id = $1`,
+    [invoiceId]
+  );
 }
 
 async function savedRecipe(menuItem: string) {
@@ -124,10 +150,11 @@ describe.skipIf(!enabled)("rooms, bills and stock in the database", () => {
   describe("who may call what", () => {
     const serverOnly = [
       "public.settle_orders(uuid[], text, integer, uuid)",
-      "public.open_stay(uuid, text, text, uuid)",
+      "public.open_stay(uuid, text, text, uuid, integer)",
       "public.reset_stay_pin(uuid)",
       "public.check_stay_pin(uuid, text)",
-      "public.close_stay(uuid, text, integer, uuid)",
+      "public.close_stay(uuid, text, integer, uuid, integer, integer)",
+      "public.stay_nights(timestamptz, timestamptz)",
       "public.void_invoice(uuid, text, uuid)",
       "public.set_invoice_paid_via(uuid, text, uuid)",
       "public.create_invoice(text, uuid, text, boolean, text, integer, integer, integer, numeric, integer, text, uuid)",
@@ -372,8 +399,112 @@ describe.skipIf(!enabled)("rooms, bills and stock in the database", () => {
     it("refuses a checkout discount bigger than the bill", async () => {
       const stay = await openStay(rooms[0]);
       await newOrder(rooms[0], "room", undefined, stay.stay_id);
-      await fails("select public.close_stay($1, 'cash', 999999, null)", [stay.stay_id], /more than the bill/);
+      await fails("select public.close_stay($1, 'cash', 999999, null)", [stay.stay_id], /more than the food bill/);
       await q("select public.close_stay($1, 'cash', 0, null)", [stay.stay_id]);
+    });
+  });
+
+  describe("room charges", () => {
+    it("counts nights by India calendar dates, at least one", async () => {
+      const nights = async (from: string, to: string) =>
+        (await one<{ n: number }>("select public.stay_nights($1, $2) as n", [from, to])).n;
+      expect(await nights("2026-12-19T04:30:00Z", "2026-12-19T12:00:00Z")).toBe(1);
+      expect(await nights("2026-12-19T18:00:00Z", "2026-12-19T19:00:00Z")).toBe(1);
+      expect(await nights("2026-12-19T04:30:00Z", "2026-12-21T03:30:00Z")).toBe(2);
+      expect(await nights("2026-03-31T10:00:00Z", "2026-04-01T10:00:00Z")).toBe(1);
+    });
+
+    it("starts check-in from the default price, keeps a custom one and refuses a bad one", async () => {
+      const { room_rate_paise: defaultRate } = await one<{ room_rate_paise: number }>(
+        "select room_rate_paise from public.settings where id"
+      );
+      const plain = await one<{ stay_id: string }>("select * from public.open_stay($1, 'G', '', null)", [rooms[0]]);
+      expect(
+        (await one("select room_rate_paise from public.stays where id = $1", [plain.stay_id])).room_rate_paise
+      ).toBe(defaultRate);
+      await q("select public.close_stay($1, 'cash', 0, null, 1, 0)", [plain.stay_id]);
+      const custom = await openStay(rooms[0], 250000);
+      expect(
+        (await one("select room_rate_paise from public.stays where id = $1", [custom.stay_id])).room_rate_paise
+      ).toBe(250000);
+      await q("select public.close_stay($1, 'cash', 0, null, 1, 0)", [custom.stay_id]);
+      await fails("select * from public.open_stay($1, 'G', '', null, -1)", [rooms[0]], /room price/);
+      await fails("select * from public.open_stay($1, 'G', '', null, 10000001)", [rooms[0]], /room price/);
+    });
+
+    it("puts the nights and the room tax on the checkout bill beside the food", async () => {
+      const { room_tax_percent } = await one<{ room_tax_percent: string }>(
+        "select room_tax_percent from public.settings where id"
+      );
+      const stay = await openStay(rooms[0], 100000);
+      await q("update public.stays set opened_at = now() - interval '2 days' where id = $1", [stay.stay_id]);
+      await newOrder(rooms[0], "room", [{ item: menu.naan, quantity: 2 }], stay.stay_id);
+      const { id } = await one<{ id: string }>("select public.close_stay($1, 'upi', 0, null) as id", [stay.stay_id]);
+      const roomTax = Math.round((200000 * Number(room_tax_percent)) / 100);
+      expect(await stayInvoice(id)).toMatchObject({
+        kind: "stay",
+        subtotal_paise: 13000,
+        tax_paise: 650,
+        room_nights: 2,
+        room_rate_paise: 100000,
+        room_charge_paise: 200000,
+        room_tax_paise: roomTax,
+        total_paise: 13650 + 200000 + roomTax
+      });
+    });
+
+    it("lets checkout change the nights and price, and bills a room with no food", async () => {
+      const stay = await openStay(rooms[0], 150000);
+      const { id } = await one<{ id: string }>("select public.close_stay($1, 'cash', 0, null, 3, 120000) as id", [
+        stay.stay_id
+      ]);
+      const invoice = await stayInvoice(id);
+      expect(invoice).toMatchObject({
+        kind: "stay",
+        subtotal_paise: 0,
+        tax_paise: 0,
+        tax_percent: null,
+        room_nights: 3,
+        room_rate_paise: 120000,
+        room_charge_paise: 360000
+      });
+      expect(invoice.total_paise).toBe(360000 + invoice.room_tax_paise);
+    });
+
+    it("keeps the room off the bill at a price of 0", async () => {
+      const empty = await openStay(rooms[0]);
+      const none = await one<{ id: string | null }>("select public.close_stay($1, 'cash', 0, null) as id", [
+        empty.stay_id
+      ]);
+      expect(none.id).toBeNull();
+      const stay = await openStay(rooms[0]);
+      await newOrder(rooms[0], "room", undefined, stay.stay_id);
+      const { id } = await one<{ id: string }>("select public.close_stay($1, 'cash', 0, null) as id", [stay.stay_id]);
+      expect(await stayInvoice(id)).toMatchObject({
+        room_nights: null,
+        room_rate_paise: null,
+        room_charge_paise: 0,
+        room_tax_paise: 0,
+        total_paise: 6825
+      });
+    });
+
+    it("refuses bad nights, bad prices and a discount with no food", async () => {
+      const stay = await openStay(rooms[0], 100000);
+      await fails("select public.close_stay($1, 'cash', 0, null, 0)", [stay.stay_id], /nights stayed/);
+      await fails("select public.close_stay($1, 'cash', 0, null, 366)", [stay.stay_id], /nights stayed/);
+      await fails("select public.close_stay($1, 'cash', 0, null, null, -1)", [stay.stay_id], /room price/);
+      await fails("select public.close_stay($1, 'cash', 100, null)", [stay.stay_id], /no food/);
+      await q("select public.close_stay($1, 'cash', 0, null)", [stay.stay_id]);
+    });
+
+    it("refuses a bill whose room charge doesn't add up", async () => {
+      await fails(
+        `insert into public.invoices (number, fy, kind, subtotal_paise, total_paise, paid_via, room_nights, room_rate_paise,
+           room_charge_paise) values ('TX1', '26-27', 'stay', 0, 1, 'cash', 2, 100, 999)`,
+        [],
+        /invoices_room_charge_check/
+      );
     });
   });
 

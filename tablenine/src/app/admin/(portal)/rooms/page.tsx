@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { listRooms } from "@/lib/admin-data";
+import { getSettings } from "@/lib/data";
 import { canManage } from "@/lib/roles";
 import { requireFrontDesk } from "@/lib/staff";
 import { RoomsBoard } from "./RoomsBoard";
@@ -20,7 +21,7 @@ export default function RoomsPage() {
 
 async function Rooms() {
   const staff = await requireFrontDesk();
-  const rooms = await listRooms();
+  const [rooms, settings] = await Promise.all([listRooms(), getSettings()]);
   if (rooms.length === 0) {
     return (
       <div className="card p-5">
@@ -36,7 +37,7 @@ async function Rooms() {
       </div>
     );
   }
-  return <RoomsBoard rooms={rooms} />;
+  return <RoomsBoard rooms={rooms} defaultRatePaise={settings.room_rate_paise} />;
 }
 
 function RoomsSkeleton() {

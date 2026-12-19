@@ -1,8 +1,8 @@
 import "server-only";
-import { indiaDayRange } from "@/lib/billing";
+import { indiaDayRange, roomCharges, stayNights } from "@/lib/billing";
 import { orderColumns } from "@/lib/columns";
 import { readChoices } from "@/lib/core";
-import type { Order } from "@/lib/data";
+import { getSettings, type Order } from "@/lib/data";
 import type { PaidVia } from "@/lib/payments";
 import type { StockUnit } from "@/lib/stock";
 import { staffClient } from "@/lib/supabase/server";
@@ -21,6 +21,8 @@ export type Stay = {
   opened_at: string;
   closed_at: string | null;
   invoice_id: string | null;
+  /** The room price per night entered at check-in. 0 keeps the room off the bill. */
+  room_rate_paise: number;
 };
 
 export type Invoice = {
@@ -44,6 +46,12 @@ export type Invoice = {
   /** How the bill was first recorded as paid, when a manager has changed it since. */
   paid_via_was: "cash" | "card" | "upi" | null;
   paid_via_changed_at: string | null;
+  /** The room on a checkout bill: null nights and price, and 0 charge, when the room isn't on it. */
+  room_nights: number | null;
+  room_rate_paise: number | null;
+  room_charge_paise: number;
+  room_tax_percent: number | null;
+  room_tax_paise: number;
 };
 
 export type RoomRow = {
@@ -52,10 +60,16 @@ export type RoomRow = {
   code: string;
   active: boolean;
   stay: Stay | null;
-  /** What the open stay owes so far, from orders on the room bill. */
-  unpaidPaise: number;
-  unpaidCount: number;
+  /** Food on the open stay's room bill so far. */
+  foodPaise: number;
+  foodCount: number;
+  /** The room so far: nights to today at the stay's price, and that with tax. */
+  roomNights: number;
+  roomPaise: number;
 };
+
+/** The room part of an open stay's bill if it checked out now. */
+export type RoomCharge = ReturnType<typeof roomCharges> & { taxPercent: number };
 
 export type StockItem = {
   id: string;
@@ -80,9 +94,10 @@ export type StockMove = {
 
 export type RecipeLine = { stock_item_id: string; quantity: number };
 
-const stayColumns = "id, table_id, room_label, guest_name, guest_phone, opened_at, closed_at, invoice_id";
+const stayColumns =
+  "id, table_id, room_label, guest_name, guest_phone, opened_at, closed_at, invoice_id, room_rate_paise";
 const invoiceColumns =
-  "id, number, fy, kind, stay_id, place_label, room, guest_name, subtotal_paise, discount_paise, tax_paise, tax_percent, total_paise, paid_via, created_at, voided_at, void_reason, paid_via_was, paid_via_changed_at";
+  "id, number, fy, kind, stay_id, place_label, room, guest_name, subtotal_paise, discount_paise, tax_paise, tax_percent, total_paise, paid_via, created_at, voided_at, void_reason, paid_via_was, paid_via_changed_at, room_nights, room_rate_paise, room_charge_paise, room_tax_percent, room_tax_paise";
 
 function fail(what: string): never {
   throw new Error(`Couldn't load ${what}.`);
@@ -90,7 +105,16 @@ function fail(what: string): never {
 
 function readInvoice(row: Record<string, unknown>): Invoice {
   const invoice = row as unknown as Invoice;
-  return { ...invoice, tax_percent: invoice.tax_percent === null ? null : Number(invoice.tax_percent) };
+  return {
+    ...invoice,
+    tax_percent: invoice.tax_percent === null ? null : Number(invoice.tax_percent),
+    room_tax_percent: invoice.room_tax_percent === null ? null : Number(invoice.room_tax_percent)
+  };
+}
+
+/** What a stay's room comes to if it checks out at this moment. */
+function roomChargeNow(stay: Stay, taxPercent: number): RoomCharge {
+  return { ...roomCharges(stayNights(stay.opened_at, new Date()), stay.room_rate_paise, taxPercent), taxPercent };
 }
 
 function onRoomBill(order: Pick<Order, "payment_method" | "status" | "payment_status">) {
@@ -100,9 +124,10 @@ function onRoomBill(order: Pick<Order, "payment_method" | "status" | "payment_st
 /** Every room with its open stay, if any, and what that stay owes so far. */
 export async function listRooms(): Promise<RoomRow[]> {
   const supabase = await staffClient();
-  const [rooms, stays] = await Promise.all([
+  const [rooms, stays, settings] = await Promise.all([
     supabase.from("dining_tables").select("id, label, code, active").eq("room", true).order("position").order("label"),
-    supabase.from("stays").select(stayColumns).is("closed_at", null)
+    supabase.from("stays").select(stayColumns).is("closed_at", null),
+    getSettings()
   ]);
   if (rooms.error || stays.error) fail("the rooms");
   const openStays = stays.data as Stay[];
@@ -125,15 +150,26 @@ export async function listRooms(): Promise<RoomRow[]> {
   return rooms.data.map((room) => {
     const stay = openStays.find((open) => open.table_id === room.id) ?? null;
     const entry = stay ? owed.get(stay.id) : undefined;
-    return { ...room, stay, unpaidPaise: entry?.paise ?? 0, unpaidCount: entry?.count ?? 0 };
+    const roomCharge = stay ? roomChargeNow(stay, settings.room_tax_percent) : null;
+    return {
+      ...room,
+      stay,
+      foodPaise: entry?.paise ?? 0,
+      foodCount: entry?.count ?? 0,
+      roomNights: roomCharge?.nights ?? 0,
+      roomPaise: roomCharge?.total ?? 0
+    };
   });
 }
 
-/** A stay and the orders still on its room bill: what checkout settles. */
+/** A stay, the orders still on its room bill and the room so far: what checkout settles. */
 export async function getStayBill(stayId: string) {
   if (!/^[0-9a-f-]{36}$/.test(stayId)) return null;
   const supabase = await staffClient();
-  const { data: stay } = await supabase.from("stays").select(stayColumns).eq("id", stayId).maybeSingle();
+  const [{ data: stay }, settings] = await Promise.all([
+    supabase.from("stays").select(stayColumns).eq("id", stayId).maybeSingle(),
+    getSettings()
+  ]);
   if (!stay) return null;
   const { data, error } = await supabase
     .from("orders")
@@ -144,7 +180,8 @@ export async function getStayBill(stayId: string) {
   const orders = data as unknown as (Order & { tax_percent: number | null })[];
   return {
     stay: stay as Stay,
-    billed: orders.filter(onRoomBill)
+    billed: orders.filter(onRoomBill),
+    room: roomChargeNow(stay as Stay, settings.room_tax_percent)
   };
 }
 
@@ -208,6 +245,8 @@ export type DayReport = {
   subtotal: number;
   discount: number;
   tax: number;
+  roomCharge: number;
+  roomTax: number;
   total: number;
   byPaidVia: Record<PaidVia, { count: number; total: number }>;
 };
@@ -220,6 +259,8 @@ export function dayReport(invoices: Invoice[]): DayReport {
     subtotal: 0,
     discount: 0,
     tax: 0,
+    roomCharge: 0,
+    roomTax: 0,
     total: 0,
     byPaidVia: {
       cash: { count: 0, total: 0 },
@@ -237,6 +278,8 @@ export function dayReport(invoices: Invoice[]): DayReport {
     report.subtotal += invoice.subtotal_paise;
     report.discount += invoice.discount_paise;
     report.tax += invoice.tax_paise;
+    report.roomCharge += invoice.room_charge_paise;
+    report.roomTax += invoice.room_tax_paise;
     report.total += invoice.total_paise;
     const mode = report.byPaidVia[invoice.paid_via];
     if (mode) {

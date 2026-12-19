@@ -31,6 +31,28 @@ export function indiaDayRange(day: string) {
   };
 }
 
+/** The highest room price per night, ₹1,00,000, and the most nights on one bill, as the database allows. */
+export const maxRoomRatePaise = 10_000_000;
+export const maxNights = 365;
+
+/** Nights from check-in to a moment by India calendar dates, at least one, matching stay_nights(). */
+export function stayNights(openedAt: string | Date, at: Date) {
+  const from = Date.parse(indiaDate(new Date(openedAt)));
+  const to = Date.parse(indiaDate(at));
+  return Math.max(1, Math.round((to - from) / 86_400_000));
+}
+
+/**
+ * The room part of a checkout bill: nights at a price, plus tax on it, rounded as close_stay() rounds. The tax is
+ * worked out in whole numbers so a half paisa rounds the same way as in the database.
+ */
+export function roomCharges(nights: number, ratePaise: number, taxPercent: number | string) {
+  const charge = nights * ratePaise;
+  const hundredths = Math.round(Number(taxPercent) * 100);
+  const tax = charge > 0 && Number.isFinite(hundredths) ? Math.round((charge * hundredths) / 10_000) : 0;
+  return { nights, rate: ratePaise, charge, tax, total: charge + tax };
+}
+
 export type SettleOrder = {
   subtotal_paise: number;
   discount_paise: number;
