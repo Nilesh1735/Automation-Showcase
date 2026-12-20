@@ -5,6 +5,7 @@ import { textOn } from "@/lib/core";
 import { type DiningTable, getMenu, getSettings, getTableByCode } from "@/lib/data";
 import { phoneCheckAvailable } from "@/lib/diner";
 import { isDemo, razorpayKeys } from "@/lib/env";
+import { ordersOpen } from "@/lib/pause";
 import { upiReady } from "@/lib/payments";
 import { turnstileWidget } from "@/lib/turnstile";
 import { Ordering } from "./Ordering";
@@ -38,6 +39,8 @@ async function TableMenu({ code, table }: { code: string; table: DiningTable }) 
         room={table.room}
         settings={{
           ...settings,
+          // The guest page has one switch: the one for this place, a room or the restaurant.
+          accepting_orders: ordersOpen(settings, table.room),
           pay_online: settings.pay_online && razorpayKeys() !== null,
           pay_upi: upiReady(settings)
         }}

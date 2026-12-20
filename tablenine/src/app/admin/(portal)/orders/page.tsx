@@ -21,19 +21,24 @@ export default function OrdersPage() {
 async function LiveBoard() {
   const staff = await requireStaff();
   const supabase = await staffClient();
-  const [orders, settings] = await Promise.all([
+  const [orders, settings, rooms] = await Promise.all([
     supabase
       .from("orders")
       .select(orderColumns)
       .gte("created_at", startOfTodayIST())
       .order("created_at", { ascending: false }),
-    supabase.from("settings").select("accepting_orders").single()
+    // Every column, so the board still opens on a database without the room pause yet.
+    supabase.from("settings").select("*").single(),
+    supabase.from("dining_tables").select("id", { count: "exact", head: true }).eq("room", true)
   ]);
   if (orders.error) throw new Error("Couldn't load today's orders.");
+  const accepting: boolean = settings.data?.accepting_orders ?? true;
   return (
     <OrdersBoard
       initialOrders={orders.data as unknown as Order[]}
-      initialAccepting={settings.data?.accepting_orders ?? true}
+      initialAccepting={accepting}
+      initialRoomsAccepting={settings.data?.accepting_room_orders ?? accepting}
+      hasRooms={(rooms.count ?? 0) > 0}
       canPause={canManage(staff.role)}
       renderedAt={Date.now()}
     />

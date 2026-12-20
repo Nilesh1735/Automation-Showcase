@@ -68,3 +68,65 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Thermal receipts (src/lib/receipt-print.ts): a copy of the receipt sits off screen in #tn-print-root, sized to the
+   roll in black only, and while it prints it is the only thing on the page. Sizes are fixed in px, not rem, so the
+   receipt measures the same on screen as on paper. */
+#tn-print-root {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  background: #fff;
+}
+#tn-print-root [data-receipt] {
+  box-sizing: border-box;
+  width: 80mm;
+  max-width: none;
+  margin: 0;
+  padding: 2mm 4mm;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+}
+#tn-print-root[data-paper="58"] [data-receipt] {
+  width: 58mm;
+  padding: 2mm 2.5mm;
+  font-size: 11px;
+}
+#tn-print-root [data-receipt] * {
+  color: #000;
+  border-color: #000;
+}
+#tn-print-root .text-xs {
+  font-size: 0.85em;
+}
+#tn-print-root .text-sm,
+#tn-print-root .text-\[15px\] {
+  font-size: 1em;
+}
+#tn-print-root .text-base,
+#tn-print-root .text-lg {
+  font-size: 1.15em;
+}
+#tn-print-root .text-xl {
+  font-size: 1.35em;
+}
+#tn-print-root .text-2xl,
+#tn-print-root .text-3xl {
+  font-size: 1.8em;
+}
+
+@media print {
+  body[data-receipt] {
+    margin: 0;
+  }
+  body[data-receipt] > :not(#tn-print-root) {
+    display: none;
+  }
+  #tn-print-root {
+    position: static;
+  }
+}

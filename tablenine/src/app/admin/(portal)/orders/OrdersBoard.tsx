@@ -1,6 +1,7 @@
 "use client";
 
-import { Bell, BellOff, ChevronDown, Pause, Play } from "lucide-react";
+import { Bell, BellOff, ChevronDown, Pause, Play, Printer } from "lucide-react";
+import NextLink from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VegMark } from "@/components/VegMark";
 import { orderColumns } from "@/lib/columns";
@@ -16,6 +17,17 @@ import {
 } from "@/lib/core";
 import type { Order } from "@/lib/data";
 import {
+  defaultKotPrinter,
+  type KotPrint,
+  type KotPrinter,
+  type KotState,
+  kotPrinterKey,
+  kotStates,
+  ordersToAutoPrint,
+  readKotPrinter
+} from "@/lib/kot";
+import { pauseNotice } from "@/lib/pause";
+import {
   type DeskPaidVia,
   deskPaidVias,
   paidViaText,
@@ -25,15 +37,30 @@ import {
 } from "@/lib/payments";
 import { browserClient } from "@/lib/supabase/browser";
 import { markPaidAction, setAcceptingOrdersAction, setOrderStatusAction } from "../../actions";
+import { recordKotAction } from "../../kot-actions";
 import { mergeChanged } from "./merge";
+import {
+  needsRinging,
+  playSound,
+  ringEveryMs,
+  type SoundStyle,
+  savedSoundStyle,
+  soundKey,
+  soundStyleNames,
+  soundStyles
+} from "./sounds";
 import { startOfTodayIST } from "./today";
+import { useKotPrint } from "./useKotPrint";
 
 type Props = {
   initialOrders: Order[];
   initialAccepting: boolean;
+  initialRoomsAccepting: boolean;
+  hasRooms: boolean;
   canPause: boolean;
   renderedAt: number;
 };
+type PauseArea = "restaurant" | "rooms";
 type Link = "connecting" | "live" | "down";
 
 const columns = [
@@ -48,7 +75,6 @@ const actionLabel: Partial<Record<OrderStatus, string>> = {
   served: "Mark served"
 };
 
-const soundKey = "tablenine.orderSound";
 /** Live updates that arrive together are fetched together: after 1.5 s of quiet, and at most 3 s after the first. */
 const coalesceMs = 1500;
 const maxWaitMs = 3000;
@@ -57,57 +83,58 @@ const maxChangedFetch = 25;
 /** While live updates work, the full list is fetched only every 2 minutes as a safety net. */
 const livePollMs = 120_000;
 
-function playChime(context: AudioContext) {
-  const start = context.currentTime;
-  [660, 880].forEach((frequency, index) => {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    const at = start + index * 0.18;
-    oscillator.type = "sine";
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(0.25, at + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.35);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(at);
-    oscillator.stop(at + 0.4);
-  });
-}
-
-export function OrdersBoard({ initialOrders, initialAccepting, canPause, renderedAt }: Props) {
+export function OrdersBoard({
+  initialOrders,
+  initialAccepting,
+  initialRoomsAccepting,
+  hasRooms,
+  canPause,
+  renderedAt
+}: Props) {
   const [orders, setOrders] = useState(initialOrders);
   const [now, setNow] = useState(renderedAt);
   const [link, setLink] = useState<Link>("connecting");
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState<SoundStyle>("off");
   const [announcement, setAnnouncement] = useState("");
   const [flashing, setFlashing] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Set<string>>(new Set());
-  const [accepting, setAccepting] = useState(initialAccepting);
+  const [accepting, setAccepting] = useState<Record<PauseArea, boolean>>({
+    restaurant: initialAccepting,
+    rooms: initialRoomsAccepting
+  });
+  const [printer, setPrinter] = useState<KotPrinter>(defaultKotPrinter);
+  const [kots, setKots] = useState<Map<string, KotState>>(new Map());
+  const [kotsLoaded, setKotsLoaded] = useState(false);
+  const askedKot = useRef(new Set<string>());
+  const kotPrint = useKotPrint();
   const [pauseError, setPauseError] = useState("");
   const [showDone, setShowDone] = useState(false);
 
   const known = useRef(new Set(initialOrders.map((order) => order.id)));
   const pending = useRef(0);
-  const soundOn = useRef(false);
+  const soundStyle = useRef<SoundStyle>("off");
   const audio = useRef<AudioContext | null>(null);
   const reducedMotion = useRef(false);
   const requestId = useRef(0);
   const timeouts = useRef(new Set<number>());
-  const soundButton = useRef<HTMLButtonElement>(null);
+  const soundPicker = useRef<HTMLFieldSetElement>(null);
   const [lastOk, setLastOk] = useState<Date | null>(null);
 
   useEffect(() => {
     reducedMotion.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setPrinter(readKotPrinter(window.localStorage.getItem(kotPrinterKey)));
     const pendingTimeouts = timeouts.current;
     let armed = false;
+    const saved = savedSoundStyle(window.localStorage.getItem(soundKey));
+    // Browsers only allow sound after a tap or key press, so the saved sound starts with the first one.
     const enable = (event: Event) => {
-      if (soundButton.current?.contains(event.target as Node)) return;
+      if (soundPicker.current?.contains(event.target as Node)) return;
       disarm();
       audio.current ??= new AudioContext();
       void audio.current.resume();
-      soundOn.current = true;
-      setSound(true);
+      soundStyle.current = saved;
+      setSound(saved);
     };
     const disarm = () => {
       if (!armed) return;
@@ -115,7 +142,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
       window.removeEventListener("pointerdown", enable, true);
       window.removeEventListener("keydown", enable, true);
     };
-    if (window.localStorage.getItem(soundKey) === "on") {
+    if (saved !== "off") {
       armed = true;
       window.addEventListener("pointerdown", enable, true);
       window.addEventListener("keydown", enable, true);
@@ -129,32 +156,53 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
     };
   }, []);
 
-  const announce = useCallback((fresh: Order[]) => {
-    const labels = fresh
-      .map((order) => `${orderLabel(order.number)} for ${placeName(order.table_label, order.pickup, order.room)}`)
-      .join(", ");
-    setAnnouncement("");
-    const say = window.setTimeout(() => {
-      timeouts.current.delete(say);
-      setAnnouncement(`New order ${labels}`);
-    }, 100);
-    timeouts.current.add(say);
-    if (!reducedMotion.current) {
-      const ids = fresh.map((order) => order.id);
-      setFlashing((current) => new Set([...current, ...ids]));
-      const flash = window.setTimeout(() => {
-        timeouts.current.delete(flash);
-        setFlashing((current) => {
-          const next = new Set(current);
-          for (const id of ids) next.delete(id);
-          return next;
-        });
-      }, 4000);
-      timeouts.current.add(flash);
-    }
-    if (soundOn.current && audio.current) {
-      if (audio.current.state === "suspended") void audio.current.resume();
-      playChime(audio.current);
+  const ring = useCallback(() => {
+    if (soundStyle.current === "off" || !audio.current) return;
+    if (audio.current.state === "suspended") void audio.current.resume();
+    playSound(audio.current, soundStyle.current);
+  }, []);
+
+  const announce = useCallback(
+    (fresh: Order[]) => {
+      const labels = fresh
+        .map((order) => `${orderLabel(order.number)} for ${placeName(order.table_label, order.pickup, order.room)}`)
+        .join(", ");
+      setAnnouncement("");
+      const say = window.setTimeout(() => {
+        timeouts.current.delete(say);
+        setAnnouncement(`New order ${labels}`);
+      }, 100);
+      timeouts.current.add(say);
+      if (!reducedMotion.current) {
+        const ids = fresh.map((order) => order.id);
+        setFlashing((current) => new Set([...current, ...ids]));
+        const flash = window.setTimeout(() => {
+          timeouts.current.delete(flash);
+          setFlashing((current) => {
+            const next = new Set(current);
+            for (const id of ids) next.delete(id);
+            return next;
+          });
+        }, 4000);
+        timeouts.current.add(flash);
+      }
+      ring();
+    },
+    [ring]
+  );
+
+  /** Today's kitchen tickets. Without the print log (an older database), the board works as before, with no KOTs. */
+  const loadKots = useCallback(async () => {
+    try {
+      const result = await browserClient()
+        .from("kot_prints")
+        .select("order_id, auto, printed_at")
+        .gte("printed_at", startOfTodayIST());
+      if (result.error || !result.data) return;
+      setKots(kotStates(result.data as KotPrint[]));
+      setKotsLoaded(true);
+    } catch {
+      // Tried again with the next refresh.
     }
   }, []);
 
@@ -193,7 +241,8 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
     setOrders(next);
     setNow(Date.now());
     if (fresh.length > 0) announce(fresh);
-  }, [announce]);
+    void loadKots();
+  }, [announce, loadKots]);
 
   /** Fetches only the orders that live updates said changed, and merges them in. */
   const refreshChanged = useCallback(async () => {
@@ -237,6 +286,7 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
     let firstAt = 0;
     let full = false;
     let subscribed = false;
+    let kotTimer: number | undefined;
     const schedule = (orderId?: unknown) => {
       if (typeof orderId === "string") changed.current.add(orderId);
       else full = true;
@@ -264,6 +314,15 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
           schedule();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setLink("down");
       });
+    // Tickets printed on other devices. A channel of its own: on a database without the print log, Realtime refuses
+    // it, and that must never stop the orders updating.
+    const kotChannel = supabase
+      .channel("kitchen-kots")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "kot_prints" }, () => {
+        window.clearTimeout(kotTimer);
+        kotTimer = window.setTimeout(() => void loadKots(), 800);
+      })
+      .subscribe();
     const poll = window.setInterval(() => {
       if (Date.now() - lastFull.current >= (subscribed ? livePollMs : 30_000)) void refresh();
     }, 30_000);
@@ -274,23 +333,33 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
     window.addEventListener("focus", onFocus);
     return () => {
       clearTimeout(timer);
+      window.clearTimeout(kotTimer);
       window.clearInterval(poll);
       window.clearInterval(tick);
       window.removeEventListener("focus", onFocus);
       void supabase.removeChannel(channel);
+      void supabase.removeChannel(kotChannel);
     };
-  }, [refresh, refreshChanged]);
+  }, [refresh, refreshChanged, loadKots]);
 
-  function toggleSound() {
-    const turnOn = !sound;
-    if (turnOn) {
+  const waiting = needsRinging(orders);
+
+  // A new order keeps ringing until someone starts preparing it or cancels it.
+  useEffect(() => {
+    if (!waiting || sound === "off") return;
+    const repeat = window.setInterval(ring, ringEveryMs);
+    return () => window.clearInterval(repeat);
+  }, [waiting, sound, ring]);
+
+  function chooseSound(style: SoundStyle) {
+    if (style !== "off") {
       audio.current ??= new AudioContext();
       void audio.current.resume();
-      playChime(audio.current);
+      playSound(audio.current, style);
     }
-    soundOn.current = turnOn;
-    setSound(turnOn);
-    window.localStorage.setItem(soundKey, turnOn ? "on" : "off");
+    soundStyle.current = style;
+    setSound(style);
+    window.localStorage.setItem(soundKey, style);
   }
 
   async function change(order: Order, patch: Partial<Order>, run: () => Promise<{ error: string }>) {
@@ -333,19 +402,56 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
       () => markPaidAction(order.id, inCash, via)
     );
 
-  async function togglePause() {
-    const next = !accepting;
-    setAccepting(next);
+  async function togglePause(area: PauseArea) {
+    const next = !accepting[area];
+    setAccepting((current) => ({ ...current, [area]: next }));
     setPauseError("");
     try {
-      const result = await setAcceptingOrdersAction(next);
+      const result = await setAcceptingOrdersAction(next, area);
       if (result.error) throw new Error(result.error);
     } catch {
-      setAccepting(!next);
+      setAccepting((current) => ({ ...current, [area]: !next }));
       setPauseError("That didn't save. Please try again.");
     }
   }
 
+  const { print: printTicket } = kotPrint;
+
+  /** Records a ticket and prints it here. If the log can't be reached, the kitchen still gets its ticket. */
+  async function printKot(order: Order) {
+    setErrors((current) => ({ ...current, [order.id]: "" }));
+    let copy = (kots.get(order.id)?.copies ?? 0) + 1;
+    let problem = "";
+    try {
+      const result = await recordKotAction(order.id, false);
+      if (result.error) problem = result.error;
+      else if (result.copy > 0) copy = result.copy;
+    } catch {
+      problem = "The ticket wasn't saved in the print log.";
+    }
+    const printedAt = new Date().toISOString();
+    if (!problem) setKots((current) => new Map(current).set(order.id, { copies: copy, lastAt: printedAt }));
+    else setErrors((current) => ({ ...current, [order.id]: `${problem} It printed anyway.` }));
+    printTicket({ order, copy, printedAt }, printer.paper);
+  }
+
+  // The kitchen printer: new orders print here by themselves, once each, however many screens are open.
+  useEffect(() => {
+    if (!printer.auto || !kotsLoaded) return;
+    for (const order of ordersToAutoPrint(orders, kots, askedKot.current)) {
+      askedKot.current.add(order.id);
+      void recordKotAction(order.id, true)
+        .then((result) => {
+          if (result.error || result.copy < 1) return;
+          const printedAt = new Date().toISOString();
+          setKots((current) => new Map(current).set(order.id, { copies: result.copy, lastAt: printedAt }));
+          printTicket({ order, copy: result.copy, printedAt }, printer.paper);
+        })
+        .catch(() => askedKot.current.delete(order.id));
+    }
+  }, [orders, kots, kotsLoaded, printer, printTicket]);
+
+  const notice = pauseNotice(accepting, hasRooms, canPause);
   const live = orders.filter((order) => order.status !== "cancelled");
   const inKitchen = orders.filter((order) => order.status === "placed" || order.status === "preparing").length;
   const sales = live.reduce((sum, order) => sum + order.total_paise, 0);
@@ -366,36 +472,62 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
               ? `Not updating${lastOk ? `, last updated ${lastOk.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}`
               : "Connecting"}
         </span>
-        <button type="button" ref={soundButton} onClick={toggleSound} aria-pressed={sound} className="btn btn-ghost">
-          {sound ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4" aria-hidden />}
-          {sound ? "Sound on" : "Sound off"}
-        </button>
+        <fieldset ref={soundPicker} className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
+          <legend className="float-left mr-1 inline-flex min-h-11 items-center gap-1.5 p-0 text-sm font-medium text-muted">
+            {sound === "off" ? <BellOff className="size-4" aria-hidden /> : <Bell className="size-4" aria-hidden />}
+            Sound
+          </legend>
+          {soundStyles.map((style) => (
+            <button
+              key={style}
+              type="button"
+              onClick={() => chooseSound(style)}
+              aria-pressed={sound === style}
+              className={`btn btn-small min-h-11 ${sound === style ? "btn-ink" : "btn-ghost"}`}
+            >
+              {soundStyleNames[style]}
+            </button>
+          ))}
+        </fieldset>
+        <NextLink href="/admin/printer" className="btn btn-ghost btn-small min-h-11">
+          <Printer className="size-4" aria-hidden />
+          {printer.auto ? `KOT printer on, ${printer.paper} mm` : "KOT printer"}
+        </NextLink>
         {canPause && (
-          <button
-            type="button"
-            onClick={() => void togglePause()}
-            aria-pressed={!accepting}
-            className="btn btn-ghost sm:ml-auto"
-          >
-            {accepting ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
-            {accepting ? "Pause new orders" : "Resume new orders"}
-          </button>
+          <div className="flex flex-wrap gap-2 sm:ml-auto">
+            {(hasRooms ? (["restaurant", "rooms"] as const) : (["restaurant"] as const)).map((area) => (
+              <button
+                key={area}
+                type="button"
+                onClick={() => void togglePause(area)}
+                aria-pressed={!accepting[area]}
+                className="btn btn-ghost"
+              >
+                {accepting[area] ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
+                {pauseLabel(area, accepting[area], hasRooms)}
+              </button>
+            ))}
+          </div>
         )}
       </div>
+      {kotPrint.node}
 
+      {sound !== "off" && waiting && (
+        <p className="text-sm font-medium text-muted">
+          Ringing every {ringEveryMs / 1000} seconds until each new order is started or cancelled.
+        </p>
+      )}
       {pauseError && (
         <p role="alert" className="text-sm font-medium text-nonveg">
           {pauseError}
         </p>
       )}
-      {!accepting && (
+      {notice && (
         <p
           role="status"
           className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
         >
-          {canPause
-            ? "New orders are paused. Guests can see the menu but can't place orders."
-            : "New orders are paused. Ask a manager to resume them."}
+          {notice}
         </p>
       )}
 
@@ -446,6 +578,8 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
                         onAdvance={advance}
                         onCancel={cancel}
                         onPaid={markPaid}
+                        onPrintKot={printKot}
+                        kot={kots.get(order.id)}
                         canSendBill={canPause}
                       />
                     ))
@@ -484,6 +618,8 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
                       onAdvance={advance}
                       onCancel={cancel}
                       onPaid={markPaid}
+                      onPrintKot={printKot}
+                      kot={kots.get(order.id)}
                       canSendBill={canPause}
                     />
                   ))
@@ -495,6 +631,12 @@ export function OrdersBoard({ initialOrders, initialAccepting, canPause, rendere
       )}
     </div>
   );
+}
+
+function pauseLabel(area: PauseArea, open: boolean, hasRooms: boolean) {
+  if (!hasRooms) return open ? "Pause new orders" : "Resume new orders";
+  if (area === "rooms") return open ? "Pause room orders" : "Resume room orders";
+  return open ? "Pause restaurant orders" : "Resume restaurant orders";
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -528,9 +670,23 @@ type CardProps = {
   onAdvance: (order: Order) => void;
   onCancel: (order: Order) => void;
   onPaid: (order: Order, inCash?: boolean, via?: DeskPaidVia) => void;
+  onPrintKot: (order: Order) => void;
+  kot: KotState | undefined;
 };
 
-function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid, canSendBill }: CardProps) {
+function OrderCard({
+  order,
+  now,
+  flash,
+  busy,
+  error,
+  onAdvance,
+  onCancel,
+  onPaid,
+  onPrintKot,
+  kot,
+  canSendBill
+}: CardProps) {
   const [confirming, setConfirming] = useState(false);
   const next = nextStatus(order.status);
   const closed = order.status === "served" || order.status === "cancelled";
@@ -614,6 +770,12 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
       <div className="flex flex-wrap items-center gap-2">
         {!guestSaysPaid && <span className={`chip ${payment.tone}`}>{payment.text}</span>}
         {order.source === "staff" && <span className="chip">By staff</span>}
+        {kot && (
+          <span className="chip">
+            KOT printed {new Date(kot.lastAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+            {kot.copies > 1 ? `, ${kot.copies} copies` : ""}
+          </span>
+        )}
         {order.offer_text && <span className="chip">{order.offer_text}</span>}
         <span className="ml-auto text-base font-bold tabular-nums">{formatPaise(order.total_paise)}</span>
       </div>
@@ -675,6 +837,12 @@ function OrderCard({ order, now, flash, busy, error, onAdvance, onCancel, onPaid
           {byUpi && !guestSaysPaid && (
             <button type="button" disabled={busy} onClick={() => onPaid(order, true)} className="btn btn-ghost">
               Paid in cash
+            </button>
+          )}
+          {order.status !== "cancelled" && (
+            <button type="button" onClick={() => onPrintKot(order)} className="btn btn-ghost btn-small min-h-11">
+              <Printer className="size-4" aria-hidden />
+              {kot ? "Reprint KOT" : "Print KOT"}
             </button>
           )}
           {canSendBill && order.guest_id && order.status !== "cancelled" && (

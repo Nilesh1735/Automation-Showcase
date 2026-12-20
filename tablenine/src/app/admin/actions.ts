@@ -377,6 +377,7 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     address: cleanText(form.get("address"), 200),
     brand_color: isHexColor(color) ? color : "#D51520",
     accepting_orders: form.get("accepting_orders") === "on",
+    accepting_room_orders: form.get("accepting_room_orders") === "on",
     pay_at_counter: form.get("pay_at_counter") === "on",
     pay_online: form.get("pay_online") === "on",
     tax_percent: Number.isFinite(tax) ? Math.min(50, Math.max(0, Math.round(tax * 100) / 100)) : 0,
@@ -395,18 +396,24 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
   if (!values.restaurant_name) return failed("Enter the name guests know you by.");
   if (!hasAWayToPay(values)) return failed("Keep at least one way to pay switched on.");
   const supabase = await staffClient();
-  const { error } = await supabase.from("settings").update(values).eq("id", true);
+  let { error } = await supabase.from("settings").update(values).eq("id", true);
+  if (error?.code === "42703") {
+    // A database without the room pause yet: save everything else.
+    const { accepting_room_orders: _rooms, ...rest } = values;
+    ({ error } = await supabase.from("settings").update(rest).eq("id", true));
+  }
   revalidatePath("/admin", "layout");
   return error ? failed() : { error: "", done: "Settings saved." };
 }
 
-/** Pausing orders is one tap from the kitchen screen. */
-export async function setAcceptingOrdersAction(accepting: boolean) {
+/** Pausing orders is one tap from the kitchen screen: the restaurant (tables and counters) and rooms apart. */
+export async function setAcceptingOrdersAction(accepting: boolean, area: "restaurant" | "rooms" = "restaurant") {
   await requireManager();
   const supabase = await staffClient();
+  const column = area === "rooms" ? "accepting_room_orders" : "accepting_orders";
   const { error } = await supabase
     .from("settings")
-    .update({ accepting_orders: Boolean(accepting) })
+    .update({ [column]: accepting === true })
     .eq("id", true);
   revalidatePath("/admin", "layout");
   return error ? failed() : { error: "" };
