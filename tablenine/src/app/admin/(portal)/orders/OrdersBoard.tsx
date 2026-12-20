@@ -39,16 +39,7 @@ import { browserClient } from "@/lib/supabase/browser";
 import { markPaidAction, setAcceptingOrdersAction, setOrderStatusAction } from "../../actions";
 import { recordKotAction } from "../../kot-actions";
 import { mergeChanged } from "./merge";
-import {
-  needsRinging,
-  playSound,
-  ringEveryMs,
-  type SoundStyle,
-  savedSoundStyle,
-  soundKey,
-  soundStyleNames,
-  soundStyles
-} from "./sounds";
+import { needsRinging, playAlarm, playNewOrder, ringEveryMs, savedSoundOn, soundKey } from "./sounds";
 import { startOfTodayIST } from "./today";
 import { useKotPrint } from "./useKotPrint";
 
@@ -58,6 +49,14 @@ type Props = {
   initialRoomsAccepting: boolean;
   hasRooms: boolean;
   canPause: boolean;
+  /** Owners, managers and the front desk take payments; the kitchen doesn't. */
+  canTakePayment: boolean;
+  /** The kitchen's screen: automatic KOT printing is always on there. */
+  kitchen: boolean;
+  /** The kitchen's and the front desk's screens can't switch the sound off. */
+  soundLocked: boolean;
+  /** The front desk and managers hear a bigger sound once when a new order comes in. */
+  newOrderSound: boolean;
   renderedAt: number;
 };
 type PauseArea = "restaurant" | "rooms";
@@ -89,12 +88,18 @@ export function OrdersBoard({
   initialRoomsAccepting,
   hasRooms,
   canPause,
+  canTakePayment,
+  kitchen,
+  soundLocked,
+  newOrderSound,
   renderedAt
 }: Props) {
   const [orders, setOrders] = useState(initialOrders);
   const [now, setNow] = useState(renderedAt);
   const [link, setLink] = useState<Link>("connecting");
-  const [sound, setSound] = useState<SoundStyle>("off");
+  const [soundOn, setSoundOn] = useState(soundLocked);
+  /** Browsers only play sound after a tap or key press on the page. */
+  const [soundReady, setSoundReady] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [flashing, setFlashing] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -113,28 +118,29 @@ export function OrdersBoard({
 
   const known = useRef(new Set(initialOrders.map((order) => order.id)));
   const pending = useRef(0);
-  const soundStyle = useRef<SoundStyle>("off");
+  const soundWanted = useRef(soundLocked);
   const audio = useRef<AudioContext | null>(null);
   const reducedMotion = useRef(false);
   const requestId = useRef(0);
   const timeouts = useRef(new Set<number>());
-  const soundPicker = useRef<HTMLFieldSetElement>(null);
+  const soundButton = useRef<HTMLButtonElement>(null);
   const [lastOk, setLastOk] = useState<Date | null>(null);
 
   useEffect(() => {
     reducedMotion.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setPrinter(readKotPrinter(window.localStorage.getItem(kotPrinterKey)));
+    setPrinter(readKotPrinter(window.localStorage.getItem(kotPrinterKey), kitchen));
     const pendingTimeouts = timeouts.current;
     let armed = false;
-    const saved = savedSoundStyle(window.localStorage.getItem(soundKey));
-    // Browsers only allow sound after a tap or key press, so the saved sound starts with the first one.
+    const saved = savedSoundOn(window.localStorage.getItem(soundKey), soundLocked);
+    soundWanted.current = saved;
+    setSoundOn(saved);
+    // Browsers only allow sound after a tap or key press, so the alarm starts working with the first one.
     const enable = (event: Event) => {
-      if (soundPicker.current?.contains(event.target as Node)) return;
+      if (soundButton.current?.contains(event.target as Node)) return;
       disarm();
       audio.current ??= new AudioContext();
       void audio.current.resume();
-      soundStyle.current = saved;
-      setSound(saved);
+      setSoundReady(true);
     };
     const disarm = () => {
       if (!armed) return;
@@ -142,7 +148,7 @@ export function OrdersBoard({
       window.removeEventListener("pointerdown", enable, true);
       window.removeEventListener("keydown", enable, true);
     };
-    if (saved !== "off") {
+    if (saved) {
       armed = true;
       window.addEventListener("pointerdown", enable, true);
       window.addEventListener("keydown", enable, true);
@@ -154,12 +160,12 @@ export function OrdersBoard({
       void audio.current?.close();
       audio.current = null;
     };
-  }, []);
+  }, [kitchen, soundLocked]);
 
-  const ring = useCallback(() => {
-    if (soundStyle.current === "off" || !audio.current) return;
+  const ring = useCallback((sound: (context: AudioContext) => void = playAlarm) => {
+    if (!soundWanted.current || !audio.current) return;
     if (audio.current.state === "suspended") void audio.current.resume();
-    playSound(audio.current, soundStyle.current);
+    sound(audio.current);
   }, []);
 
   const announce = useCallback(
@@ -186,9 +192,9 @@ export function OrdersBoard({
         }, 4000);
         timeouts.current.add(flash);
       }
-      ring();
+      ring(newOrderSound ? playNewOrder : playAlarm);
     },
-    [ring]
+    [ring, newOrderSound]
   );
 
   /** Today's kitchen tickets. Without the print log (an older database), the board works as before, with no KOTs. */
@@ -346,20 +352,23 @@ export function OrdersBoard({
 
   // A new order keeps ringing until someone starts preparing it or cancels it.
   useEffect(() => {
-    if (!waiting || sound === "off") return;
-    const repeat = window.setInterval(ring, ringEveryMs);
+    if (!waiting || !soundOn || !soundReady) return;
+    const repeat = window.setInterval(() => ring(), ringEveryMs);
     return () => window.clearInterval(repeat);
-  }, [waiting, sound, ring]);
+  }, [waiting, soundOn, soundReady, ring]);
 
-  function chooseSound(style: SoundStyle) {
-    if (style !== "off") {
+  function toggleSound() {
+    if (soundLocked) return;
+    const turnOn = !soundOn;
+    if (turnOn) {
       audio.current ??= new AudioContext();
       void audio.current.resume();
-      playSound(audio.current, style);
+      playAlarm(audio.current);
+      setSoundReady(true);
     }
-    soundStyle.current = style;
-    setSound(style);
-    window.localStorage.setItem(soundKey, style);
+    soundWanted.current = turnOn;
+    setSoundOn(turnOn);
+    window.localStorage.setItem(soundKey, turnOn ? "on" : "off");
   }
 
   async function change(order: Order, patch: Partial<Order>, run: () => Promise<{ error: string }>) {
@@ -472,23 +481,23 @@ export function OrdersBoard({
               ? `Not updating${lastOk ? `, last updated ${lastOk.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}`
               : "Connecting"}
         </span>
-        <fieldset ref={soundPicker} className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
-          <legend className="float-left mr-1 inline-flex min-h-11 items-center gap-1.5 p-0 text-sm font-medium text-muted">
-            {sound === "off" ? <BellOff className="size-4" aria-hidden /> : <Bell className="size-4" aria-hidden />}
-            Sound
-          </legend>
-          {soundStyles.map((style) => (
-            <button
-              key={style}
-              type="button"
-              onClick={() => chooseSound(style)}
-              aria-pressed={sound === style}
-              className={`btn btn-small min-h-11 ${sound === style ? "btn-ink" : "btn-ghost"}`}
-            >
-              {soundStyleNames[style]}
-            </button>
-          ))}
-        </fieldset>
+        {soundLocked ? (
+          <span className="inline-flex min-h-9 items-center gap-2 rounded-full border border-line bg-white px-3 text-sm font-medium">
+            <Bell className="size-4" aria-hidden />
+            Sound on
+          </span>
+        ) : (
+          <button
+            type="button"
+            ref={soundButton}
+            onClick={toggleSound}
+            aria-pressed={soundOn}
+            className="btn btn-ghost"
+          >
+            {soundOn ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4" aria-hidden />}
+            {soundOn ? "Sound on" : "Sound off"}
+          </button>
+        )}
         <NextLink href="/admin/printer" className="btn btn-ghost btn-small min-h-11">
           <Printer className="size-4" aria-hidden />
           {printer.auto ? `KOT printer on, ${printer.paper} mm` : "KOT printer"}
@@ -512,7 +521,12 @@ export function OrdersBoard({
       </div>
       {kotPrint.node}
 
-      {sound !== "off" && waiting && (
+      {soundOn && !soundReady && (
+        <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+          Tap anywhere on this screen once to turn on the order alarm. Browsers only play sound after a tap.
+        </p>
+      )}
+      {soundOn && soundReady && waiting && (
         <p className="text-sm font-medium text-muted">
           Ringing every {ringEveryMs / 1000} seconds until each new order is started or cancelled.
         </p>
@@ -579,6 +593,7 @@ export function OrdersBoard({
                         onCancel={cancel}
                         onPaid={markPaid}
                         onPrintKot={printKot}
+                        canTakePayment={canTakePayment}
                         kot={kots.get(order.id)}
                         canSendBill={canPause}
                       />
@@ -619,6 +634,7 @@ export function OrdersBoard({
                       onCancel={cancel}
                       onPaid={markPaid}
                       onPrintKot={printKot}
+                      canTakePayment={canTakePayment}
                       kot={kots.get(order.id)}
                       canSendBill={canPause}
                     />
@@ -663,6 +679,7 @@ function paymentChip(order: Order) {
 type CardProps = {
   order: Order;
   canSendBill: boolean;
+  canTakePayment: boolean;
   now: number;
   flash: boolean;
   busy: boolean;
@@ -685,14 +702,15 @@ function OrderCard({
   onPaid,
   onPrintKot,
   kot,
-  canSendBill
+  canSendBill,
+  canTakePayment
 }: CardProps) {
   const [confirming, setConfirming] = useState(false);
   const next = nextStatus(order.status);
   const closed = order.status === "served" || order.status === "cancelled";
   const minutes = Math.max(0, Math.floor((now - new Date(order.created_at).getTime()) / 60_000));
   const payment = paymentChip(order);
-  const canMarkPaid = staffCanMarkPaid(order);
+  const canMarkPaid = canTakePayment && staffCanMarkPaid(order);
   const byUpi = canMarkPaid && order.payment_method === "upi";
   const guestSaysPaid = byUpi && order.payment_status === "pending";
 
@@ -856,6 +874,7 @@ function OrderCard({
             </a>
           )}
           {!closed &&
+            canTakePayment &&
             (canSendBill ||
               (order.payment_status !== "paid" && order.payment_status !== "refunded" && !order.invoice_id)) && (
               <button

@@ -1,22 +1,30 @@
-/** How the kitchen board sounds a new order: not at all, a plain double beep, or a soft three-note bell. */
-export const soundStyles = ["off", "simple", "classy"] as const;
-export type SoundStyle = (typeof soundStyles)[number];
+import type { StaffRole } from "@/lib/roles";
 
-export const soundStyleNames: Record<SoundStyle, string> = {
-  off: "Off",
-  simple: "Simple",
-  classy: "Classy"
-};
-
+/**
+ * The orders board's sounds. The alarm is one loud, high beep pattern that repeats while a new order waits. The front
+ * desk and managers also hear a bigger sound once, the moment a new order comes in. Owners and managers can switch
+ * sound off on their device; on the kitchen's and the front desk's screens it is always on.
+ */
 export const soundKey = "tablenine.orderSound";
 
-/** While any new order waits, the sound repeats this often until staff start it or cancel it. */
+/** Who can switch the sound off, and who hears the new-order sound. */
+export function boardSounds(role: StaffRole) {
+  return {
+    locked: role === "kitchen" || role === "cashier",
+    newOrder: role === "cashier" || role === "manager"
+  };
+}
+
+/** While any new order waits, the alarm repeats this often until staff start it or cancel it. */
 export const ringEveryMs = 5000;
 
-/** The saved choice. "on" is what the board saved before there was a choice of sound. */
-export function savedSoundStyle(stored: string | null): SoundStyle {
-  if (stored === "on") return "simple";
-  return soundStyles.find((style) => style === stored) ?? "off";
+/**
+ * Whether this device has the alarm on. Only "off" turns it off; the older "on", "simple" and "classy" choices all
+ * mean on, and so does nothing saved, so a new device never misses an order. A locked screen can't turn it off.
+ */
+export function savedSoundOn(stored: string | null, locked = false) {
+  if (locked) return true;
+  return stored !== "off";
 }
 
 /** The board keeps ringing while an order is still new: not yet started in the kitchen, and not cancelled. */
@@ -24,39 +32,51 @@ export function needsRinging(orders: readonly { status: string }[]) {
   return orders.some((order) => order.status === "placed");
 }
 
-type Note = { frequency: number; at: number; length: number; volume: number; overtone?: number };
+/** Three short, high square-wave beeps, as loud as the browser plays: hard to miss over a busy kitchen. */
+export const alarmBeeps = [0, 0.18, 0.36].map((at) => ({ at, length: 0.12, frequency: 2900 }));
+const alarmVolume = 0.9;
 
-/** The notes of each sound, in seconds from the start. */
-export const soundNotes: Record<Exclude<SoundStyle, "off">, Note[]> = {
-  simple: [
-    { frequency: 880, at: 0, length: 0.16, volume: 0.28 },
-    { frequency: 880, at: 0.22, length: 0.16, volume: 0.28 }
-  ],
-  classy: [
-    { frequency: 659.25, at: 0, length: 1.1, volume: 0.2, overtone: 2.76 },
-    { frequency: 830.61, at: 0.16, length: 1.1, volume: 0.18, overtone: 2.76 },
-    { frequency: 987.77, at: 0.32, length: 1.5, volume: 0.18, overtone: 2.76 }
-  ]
-};
-
-export function playSound(context: AudioContext, style: SoundStyle) {
-  if (style === "off") return;
+export function playAlarm(context: AudioContext) {
   const start = context.currentTime;
-  for (const note of soundNotes[style]) {
-    const at = start + note.at;
-    const partials = note.overtone ? [1, note.overtone] : [1];
-    partials.forEach((ratio, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      const peak = index === 0 ? note.volume : note.volume * 0.18;
-      oscillator.type = "sine";
-      oscillator.frequency.value = note.frequency * ratio;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(peak, at + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + (index === 0 ? note.length : note.length * 0.4));
-      oscillator.connect(gain).connect(context.destination);
-      oscillator.start(at);
-      oscillator.stop(at + note.length + 0.05);
-    });
+  for (const beep of alarmBeeps) tone(context, "square", beep.frequency, start + beep.at, beep.length, alarmVolume);
+}
+
+/**
+ * The new-order sound: three rising notes and a long high one, each a square and a sawtooth wave together for a
+ * bigger, fuller sound than the alarm. About 1.4 seconds.
+ */
+export const newOrderNotes = [
+  { at: 0, length: 0.2, frequency: 1320 },
+  { at: 0.22, length: 0.2, frequency: 1760 },
+  { at: 0.44, length: 0.2, frequency: 2200 },
+  { at: 0.7, length: 0.7, frequency: 2640 }
+];
+
+export function playNewOrder(context: AudioContext) {
+  const start = context.currentTime;
+  for (const note of newOrderNotes) {
+    tone(context, "square", note.frequency, start + note.at, note.length, alarmVolume / 2);
+    tone(context, "sawtooth", note.frequency * 1.5, start + note.at, note.length, alarmVolume / 2);
   }
+}
+
+function tone(
+  context: AudioContext,
+  type: OscillatorType,
+  frequency: number,
+  at: number,
+  length: number,
+  volume: number
+) {
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = type;
+  oscillator.frequency.value = frequency;
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(volume, at + 0.005);
+  gain.gain.setValueAtTime(volume, at + length - 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  oscillator.connect(gain).connect(context.destination);
+  oscillator.start(at);
+  oscillator.stop(at + length + 0.02);
 }

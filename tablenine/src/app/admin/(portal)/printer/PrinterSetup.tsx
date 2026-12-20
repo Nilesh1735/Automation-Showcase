@@ -23,15 +23,16 @@ const testOrder: KotOrder = {
   ]
 };
 
-export function PrinterSetup() {
+/** On the kitchen's screens automatic printing is always on; only the paper can change. */
+export function PrinterSetup({ kitchen }: { kitchen: boolean }) {
   const [printer, setPrinter] = useState<KotPrinter>(defaultKotPrinter);
   const [origin, setOrigin] = useState("");
   const { node, print } = useKotPrint();
 
   useEffect(() => {
-    setPrinter(readKotPrinter(window.localStorage.getItem(kotPrinterKey)));
+    setPrinter(readKotPrinter(window.localStorage.getItem(kotPrinterKey), kitchen));
     setOrigin(window.location.origin);
-  }, []);
+  }, [kitchen]);
 
   function save(next: KotPrinter) {
     setPrinter(next);
@@ -61,17 +62,23 @@ export function PrinterSetup() {
           <legend className="float-left mr-2 inline-flex min-h-11 items-center p-0 text-sm font-medium">
             Print new orders here by themselves
           </legend>
-          {[false, true].map((auto) => (
-            <button
-              key={String(auto)}
-              type="button"
-              aria-pressed={printer.auto === auto}
-              onClick={() => save({ ...printer, auto })}
-              className={`btn btn-small min-h-11 ${printer.auto === auto ? "btn-ink" : "btn-ghost"}`}
-            >
-              {auto ? "On" : "Off"}
-            </button>
-          ))}
+          {kitchen ? (
+            <span className="inline-flex min-h-9 items-center rounded-full border border-line bg-white px-3 text-sm font-medium">
+              Always on
+            </span>
+          ) : (
+            [false, true].map((auto) => (
+              <button
+                key={String(auto)}
+                type="button"
+                aria-pressed={printer.auto === auto}
+                onClick={() => save({ ...printer, auto })}
+                className={`btn btn-small min-h-11 ${printer.auto === auto ? "btn-ink" : "btn-ghost"}`}
+              >
+                {auto ? "On" : "Off"}
+              </button>
+            ))
+          )}
         </fieldset>
         <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
           <legend className="float-left mr-2 inline-flex min-h-11 items-center p-0 text-sm font-medium">
@@ -94,9 +101,11 @@ export function PrinterSetup() {
           Print a test KOT
         </button>
         <p className="text-sm text-muted">
-          {printer.auto
-            ? "On. Keep the Orders page open on this device and each new order prints once, as it arrives."
-            : "Off. Staff can still print any order's KOT from the Orders page."}{" "}
+          {kitchen
+            ? "Always on for the kitchen. Keep the Orders page open on this device and each new order prints once, as it arrives."
+            : printer.auto
+              ? "On. Keep the Orders page open on this device and each new order prints once, as it arrives."
+              : "Off. Staff can still print any order's KOT from the Orders page."}{" "}
           These choices are saved on this device only. If several devices print by themselves, each order still prints
           once.
         </p>

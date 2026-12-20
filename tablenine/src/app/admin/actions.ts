@@ -22,7 +22,7 @@ import { hasAWayToPay, parseUpiSettings } from "@/lib/payment-settings";
 import { deskPaidVias } from "@/lib/payments";
 import { requestIp, takeVisitorHit } from "@/lib/ratelimit";
 import { staffRoles } from "@/lib/roles";
-import { requireManager, requireOwner, requireStaff } from "@/lib/staff";
+import { requireFrontDesk, requireManager, requireOwner, requireStaff } from "@/lib/staff";
 import { readStaffSession } from "@/lib/staff-session";
 import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
 import { turnstileRefusal } from "@/lib/turnstile";
@@ -112,8 +112,10 @@ export async function changePasswordAction(_state: FormState, form: FormData): P
 
 /* Orders --------------------------------------------------------------------------------------------------------- */
 
+/** Cancelling an order is for owners, managers and the front desk; the kitchen only moves orders along. */
 export async function setOrderStatusAction(orderId: string, status: string) {
-  await requireStaff();
+  if (status === "cancelled") await requireFrontDesk();
+  else await requireStaff();
   const input = z.object({ orderId: z.uuid(), status: z.enum(orderStatuses) }).safeParse({ orderId, status });
   if (!input.success) return failed();
   const supabase = await staffClient();
@@ -126,8 +128,9 @@ export async function setOrderStatusAction(orderId: string, status: string) {
  * counter order was paid (cash, card or UPI at the counter); without it, the database records cash. Room orders are
  * never marked paid here: they are settled together at checkout.
  */
+/** Taking money is for owners, managers and the front desk; the kitchen can't mark an order paid. */
 export async function markPaidAction(orderId: string, inCash = false, via?: string) {
-  await requireStaff();
+  await requireFrontDesk();
   if (!z.uuid().safeParse(orderId).success) return failed();
   const paidVia = via === undefined ? undefined : z.enum(deskPaidVias).safeParse(via);
   if (paidVia && !paidVia.success) return failed();

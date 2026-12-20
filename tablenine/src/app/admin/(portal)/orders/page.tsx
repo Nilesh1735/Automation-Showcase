@@ -1,8 +1,9 @@
 import { Suspense } from "react";
 import { type Order, orderColumns } from "@/lib/data";
-import { canManage, requireStaff } from "@/lib/staff";
+import { canFrontDesk, canManage, requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 import { OrdersBoard } from "./OrdersBoard";
+import { boardSounds } from "./sounds";
 import { startOfTodayIST } from "./today";
 
 export const metadata = { title: "Orders" };
@@ -20,6 +21,7 @@ export default function OrdersPage() {
 
 async function LiveBoard() {
   const staff = await requireStaff();
+  const sounds = boardSounds(staff.role);
   const supabase = await staffClient();
   const [orders, settings, rooms] = await Promise.all([
     supabase
@@ -40,6 +42,10 @@ async function LiveBoard() {
       initialRoomsAccepting={settings.data?.accepting_room_orders ?? accepting}
       hasRooms={(rooms.count ?? 0) > 0}
       canPause={canManage(staff.role)}
+      canTakePayment={canFrontDesk(staff.role)}
+      kitchen={staff.role === "kitchen"}
+      soundLocked={sounds.locked}
+      newOrderSound={sounds.newOrder}
       renderedAt={Date.now()}
     />
   );
