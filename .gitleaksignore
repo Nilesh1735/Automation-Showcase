@@ -1,3 +1,9 @@
 # TableNine's Supabase publishable key (tablenine/.env.production). It is public by design: it ships in the
 # browser bundle, and the database's row-level policies protect the data. The secret key is never committed.
 854868e5ea9c331016e71873bc7b0a3fbb7ccc8b:.env.production:generic-api-key:4
+
+# SyncNine's and the SyncNine Console's Supabase publishable keys (syncnine/.env.production and
+# syncnine-console/.env.production, added at the root of their squashed subtree commits). Public by design for the same
+# reason: they ship in the browser bundle and row-level policies protect the data. Their secret keys are never committed.
+0164901be550c3a04c1086a25667c3c9efa5d0a6:.env.production:generic-api-key:3
+1b4a15d8827ed5266612e472603686b3418ae111:.env.production:generic-api-key:2
