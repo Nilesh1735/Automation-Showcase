@@ -16,6 +16,6 @@ export default function PrinterPage() {
 }
 
 async function Setup() {
-  await requireStaff();
-  return <PrinterSetup />;
+  const staff = await requireStaff();
+  return <PrinterSetup kitchen={staff.role === "kitchen"} />;
 }

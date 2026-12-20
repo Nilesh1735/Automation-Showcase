@@ -12,8 +12,16 @@ export type KotState = { copies: number; lastAt: string };
 export const kotPrinterKey = "tablenine.kotPrinter";
 export const defaultKotPrinter: KotPrinter = { auto: false, paper: "80" };
 
-/** This device's printer setting, from local storage. Anything unreadable means no automatic printing. */
-export function readKotPrinter(stored: string | null): KotPrinter {
+/**
+ * This device's printer setting, from local storage. Anything unreadable means no automatic printing, except on the
+ * kitchen's screens, which always print new orders by themselves.
+ */
+export function readKotPrinter(stored: string | null, kitchen = false): KotPrinter {
+  const setting = readSaved(stored);
+  return kitchen ? { ...setting, auto: true } : setting;
+}
+
+function readSaved(stored: string | null): KotPrinter {
   if (!stored) return defaultKotPrinter;
   try {
     const value = JSON.parse(stored) as Partial<KotPrinter>;

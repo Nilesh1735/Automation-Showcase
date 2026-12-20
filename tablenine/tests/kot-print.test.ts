@@ -13,6 +13,11 @@ describe("readKotPrinter", () => {
     expect(readKotPrinter("{not json")).toEqual({ auto: false, paper: "80" });
     expect(readKotPrinter(JSON.stringify({ auto: "yes", paper: "a4" }))).toEqual({ auto: false, paper: "80" });
   });
+
+  it("always prints by itself on the kitchen's screens, keeping the paper", () => {
+    expect(readKotPrinter(null, true)).toEqual({ auto: true, paper: "80" });
+    expect(readKotPrinter(JSON.stringify({ auto: false, paper: "58" }), true)).toEqual({ auto: true, paper: "58" });
+  });
 });
 
 describe("kotStates", () => {
