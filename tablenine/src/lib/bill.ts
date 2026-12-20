@@ -2,12 +2,23 @@ import "server-only";
 import { after } from "next/server";
 import { siteUrl, whatsappBillTemplate, whatsappConfig } from "@/lib/env";
 import { billSummaryText, billTemplateValues, type PaymentMethod, whatsAppShareLink } from "@/lib/payments";
+import type { ReceiptPaper } from "@/lib/receipt-print";
 import { serviceClient } from "@/lib/supabase/server";
 import { sendWhatsAppBill } from "@/lib/whatsapp";
 
 /** The guest's bill page, opened with the order's access key like the status page. */
 export function billUrl(orderId: string, token: string) {
   return `${siteUrl()}/o/${orderId}/bill?k=${token}`;
+}
+
+/**
+ * The bill page for staff to print an order's bill on a thermal roll, as a path so it opens on whichever address the
+ * board is on. Null when the order has no access key. Server only: the key never sits in the board.
+ */
+export async function staffBillPrintPath(orderId: string, paper: ReceiptPaper) {
+  const { data } = await serviceClient().from("order_access").select("token").eq("order_id", orderId).maybeSingle();
+  const token = typeof data?.token === "string" ? data.token : null;
+  return token ? `/o/${orderId}/bill?k=${token}&print=${paper}` : null;
 }
 
 type BillOrder = {

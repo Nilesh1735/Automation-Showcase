@@ -18,6 +18,11 @@ export function isReceiptPaper(value: unknown): value is ReceiptPaper {
   return receiptPapers.some((paper) => paper === value);
 }
 
+/** A paper width from a link or a saved setting; anything else means the usual 80 mm roll. */
+export function receiptPaperFrom(value: unknown): ReceiptPaper {
+  return isReceiptPaper(value) ? value : "80";
+}
+
 /** The page rule for a receipt of this height on screen, in CSS pixels. */
 export function receiptPageCss(paper: ReceiptPaper, heightPx: number) {
   const height = Math.max(40, Math.ceil(heightPx * mmPerPx) + tailMm);
