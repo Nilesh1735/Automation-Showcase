@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { kotStates, ordersToAutoPrint, readKotPrinter } from "../src/lib/kot";
 import { ordersOpen, pauseNotice } from "../src/lib/pause";
-import { isReceiptPaper, receiptPageCss } from "../src/lib/receipt-print";
+import { isReceiptPaper, receiptPageCss, receiptPaperFrom } from "../src/lib/receipt-print";
 
 describe("readKotPrinter", () => {
   it("reads a saved setting", () => {
@@ -81,5 +81,14 @@ describe("receiptPageCss", () => {
   it("knows the papers", () => {
     expect(isReceiptPaper("80")).toBe(true);
     expect(isReceiptPaper("a4")).toBe(false);
+  });
+});
+
+describe("receiptPaperFrom", () => {
+  it("keeps a known roll and falls back to 80 mm", () => {
+    expect(receiptPaperFrom("58")).toBe("58");
+    expect(receiptPaperFrom("80")).toBe("80");
+    expect(receiptPaperFrom(null)).toBe("80");
+    expect(receiptPaperFrom("a4")).toBe("80");
   });
 });

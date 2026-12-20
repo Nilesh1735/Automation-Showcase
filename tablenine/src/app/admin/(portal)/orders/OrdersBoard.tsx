@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BellOff, ChevronDown, Pause, Play, Printer } from "lucide-react";
+import { Bell, BellOff, ChevronDown, Pause, Play, Printer, ReceiptText } from "lucide-react";
 import NextLink from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VegMark } from "@/components/VegMark";
@@ -27,6 +27,7 @@ import {
   readKotPrinter
 } from "@/lib/kot";
 import { pauseNotice } from "@/lib/pause";
+import type { ReceiptPaper } from "@/lib/receipt-print";
 import {
   type DeskPaidVia,
   deskPaidVias,
@@ -381,7 +382,8 @@ export function OrdersBoard({
     try {
       message = (await run()).error;
     } catch {
-      message = "That didn't save. Please try again.";
+      // Usually a page opened before TableNine was last updated, or a dropped connection.
+      message = "That didn't save. Reload the page and try again.";
     }
     pending.current -= 1;
     setBusy((current) => {
@@ -420,7 +422,7 @@ export function OrdersBoard({
       if (result.error) throw new Error(result.error);
     } catch {
       setAccepting((current) => ({ ...current, [area]: !next }));
-      setPauseError("That didn't save. Please try again.");
+      setPauseError("That didn't save. Reload the page and try again.");
     }
   }
 
@@ -593,6 +595,7 @@ export function OrdersBoard({
                         onCancel={cancel}
                         onPaid={markPaid}
                         onPrintKot={printKot}
+                        billPaper={printer.paper}
                         canTakePayment={canTakePayment}
                         kot={kots.get(order.id)}
                         canSendBill={canPause}
@@ -634,6 +637,7 @@ export function OrdersBoard({
                       onCancel={cancel}
                       onPaid={markPaid}
                       onPrintKot={printKot}
+                      billPaper={printer.paper}
                       canTakePayment={canTakePayment}
                       kot={kots.get(order.id)}
                       canSendBill={canPause}
@@ -671,7 +675,11 @@ const chipTone: Record<Tone, string> = {
   plain: ""
 };
 
-function paymentChip(order: Order) {
+/** The kitchen can't take payments, so it isn't asked to check the UPI app; it only sees that the guest says paid. */
+function paymentChip(order: Order, canTakePayment: boolean) {
+  if (!canTakePayment && order.payment_method === "upi" && order.payment_status === "pending") {
+    return { text: "UPI, guest says paid", tone: chipTone.waiting };
+  }
   const { text, tone } = staffPaymentText(order);
   return { text, tone: chipTone[tone] };
 }
@@ -688,6 +696,8 @@ type CardProps = {
   onCancel: (order: Order) => void;
   onPaid: (order: Order, inCash?: boolean, via?: DeskPaidVia) => void;
   onPrintKot: (order: Order) => void;
+  /** The roll this device's printer uses, for Print bill. */
+  billPaper: ReceiptPaper;
   kot: KotState | undefined;
 };
 
@@ -701,6 +711,7 @@ function OrderCard({
   onCancel,
   onPaid,
   onPrintKot,
+  billPaper,
   kot,
   canSendBill,
   canTakePayment
@@ -709,7 +720,7 @@ function OrderCard({
   const next = nextStatus(order.status);
   const closed = order.status === "served" || order.status === "cancelled";
   const minutes = Math.max(0, Math.floor((now - new Date(order.created_at).getTime()) / 60_000));
-  const payment = paymentChip(order);
+  const payment = paymentChip(order, canTakePayment);
   const canMarkPaid = canTakePayment && staffCanMarkPaid(order);
   const byUpi = canMarkPaid && order.payment_method === "upi";
   const guestSaysPaid = byUpi && order.payment_status === "pending";
@@ -862,6 +873,17 @@ function OrderCard({
               <Printer className="size-4" aria-hidden />
               {kot ? "Reprint KOT" : "Print KOT"}
             </button>
+          )}
+          {canTakePayment && order.status !== "cancelled" && (
+            <a
+              href={`/admin/bill/${order.id}?paper=${billPaper}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-ghost btn-small min-h-11"
+            >
+              <ReceiptText className="size-4" aria-hidden />
+              Print bill
+            </a>
           )}
           {canSendBill && order.guest_id && order.status !== "cancelled" && (
             <a

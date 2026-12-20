@@ -2,31 +2,30 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { choiceLines, formatPaise, orderLabel, placeName } from "@/lib/core";
-import { getBillForOrder, getOrderForDiner, getSettings } from "@/lib/data";
+import { guestBill } from "@/lib/guest-bill";
 import { dinerMessage } from "@/lib/messages";
-import { billDateTime, billLines, billPaymentText, gstSplit } from "@/lib/payments";
-import { PrintButton } from "./PrintButton";
+import { billDateTime, billPaymentText } from "@/lib/payments";
+import { isReceiptPaper } from "@/lib/receipt-print";
+import { BillActions } from "./BillActions";
 
 export const metadata: Metadata = { title: "Your bill" };
 
-/** The guest's printable bill, reached with the same access key as the status page. */
+/**
+ * The guest's bill, reached with the same access key as the status page. Guests get it as a PDF download; staff open it
+ * from Print bill on the board (`print`), which prints it on their thermal roll.
+ */
 export default async function BillPage({ params, searchParams }: PageProps<"/o/[id]/bill">) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const token = typeof query.k === "string" ? query.k : "";
-  const [order, settings] = await Promise.all([getOrderForDiner(id, token), getSettings()]);
-  if (!order) notFound();
-  const invoice = order.invoice_id ? await getBillForOrder(order.invoice_id) : null;
-  const billed = invoice && !invoice.voided_at ? invoice : null;
-  const sharedBill = billed !== null && billed.kind !== "order";
-  const bill = billLines(order);
-  const rate = order.tax_percent === null ? settings.tax_percent : Number(order.tax_percent);
-  const gst = gstSplit(bill.tax, rate, settings.tax_label);
-  const title = sharedBill ? "Order summary" : billed && settings.gstin ? "Tax invoice" : "Bill";
+  const staffPrint = isReceiptPaper(query.print) ? query.print : undefined;
+  const found = await guestBill(id, token);
+  if (!found) notFound();
+  const { order, settings, billed, sharedBill, bill, gst, title } = found;
 
   return (
     <main className="mx-auto min-h-dvh max-w-md px-4 py-8 print:max-w-none print:p-0">
       <div className="mb-4 flex flex-wrap gap-2 print:hidden">
-        <PrintButton />
+        <BillActions pdfHref={`/o/${order.id}/bill/pdf?k=${token}`} staffPrint={staffPrint} />
         <Link href={`/o/${order.id}?k=${token}`} className="btn btn-ghost">
           Back to your order
         </Link>
@@ -133,7 +132,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/o/[
             {billPaymentText(order.payment_method, order.payment_status, order.paid_via)}
           </span>
         </p>
-        {sharedBill && (
+        {sharedBill && billed && (
           <p className="mt-1 text-sm text-muted">
             This order was billed together with others on bill {billed.number}. Ask the staff for that bill.
           </p>
