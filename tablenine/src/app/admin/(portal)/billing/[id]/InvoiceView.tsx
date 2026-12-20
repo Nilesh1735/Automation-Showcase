@@ -2,14 +2,12 @@
 
 import { ArrowLeft, Printer } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { flushSync } from "react-dom";
+import { useRef } from "react";
 import type { Invoice } from "@/lib/admin-data";
 import { choiceLines, formatPaise, placeName } from "@/lib/core";
 import type { Order } from "@/lib/data";
 import { billDateTime, gstSplit, paidViaText } from "@/lib/payments";
-
-type Paper = "80" | "a4";
+import { clearReceipt, printReceipt, type ReceiptPaper, receiptPaperNames, receiptPapers } from "@/lib/receipt-print";
 
 export function InvoiceView({
   invoice,
@@ -22,11 +20,13 @@ export function InvoiceView({
   restaurant: { name: string; address: string; gstin: string | null; taxLabel: string };
   children?: React.ReactNode;
 }) {
-  const [paper, setPaper] = useState<Paper>("a4");
+  const receipt = useRef<HTMLElement>(null);
 
-  function print(next: Paper) {
-    flushSync(() => setPaper(next));
-    window.print();
+  function print(paper: ReceiptPaper | "a4") {
+    if (paper === "a4") {
+      clearReceipt();
+      window.print();
+    } else if (receipt.current) printReceipt(receipt.current, paper);
   }
 
   const lines = orders.flatMap((order) => order.order_items);
@@ -49,10 +49,12 @@ export function InvoiceView({
           <ArrowLeft className="size-4" aria-hidden="true" />
           Billing
         </Link>
-        <button type="button" className="btn btn-ink btn-small" onClick={() => print("80")}>
-          <Printer className="size-4" aria-hidden="true" />
-          Print 80 mm
-        </button>
+        {receiptPapers.map((paper) => (
+          <button key={paper} type="button" className="btn btn-ink btn-small" onClick={() => print(paper)}>
+            <Printer className="size-4" aria-hidden="true" />
+            Print {receiptPaperNames[paper]}
+          </button>
+        ))}
         <button type="button" className="btn btn-ink btn-small" onClick={() => print("a4")}>
           <Printer className="size-4" aria-hidden="true" />
           Print A4
@@ -60,9 +62,9 @@ export function InvoiceView({
       </div>
 
       <article
-        className={`card mx-auto max-w-xl p-6 print:max-w-none print:rounded-none print:border-0 print:p-0 ${
-          paper === "80" ? "print:w-[72mm] print:text-[11px]" : "print:w-full"
-        }`}
+        ref={receipt}
+        data-receipt
+        className="card mx-auto max-w-xl p-6 print:w-full print:max-w-none print:rounded-none print:border-0 print:p-0"
       >
         {invoice.voided_at && (
           <p className="mb-4 rounded-xl border border-nonveg bg-nonveg/10 p-3 text-center font-bold text-nonveg">

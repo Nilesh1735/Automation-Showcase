@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { orderColumns, settingsColumns } from "@/lib/columns";
+import { orderColumns, settingsColumns, settingsColumnsBeforeRoomPause } from "@/lib/columns";
 import { type ChoiceGroup, type OrderStatus, readChoices } from "@/lib/core";
 import { safeEqual } from "@/lib/crypto";
 import { isDemo } from "@/lib/env";
@@ -14,7 +14,10 @@ export type Settings = {
   tagline: string;
   address: string;
   brand_color: string;
+  /** Tables and counters. */
   accepting_orders: boolean;
+  /** Hotel rooms, paused apart from the restaurant. */
+  accepting_room_orders: boolean;
   pay_at_counter: boolean;
   pay_online: boolean;
   tax_percent: number;
@@ -102,10 +105,30 @@ function fail(what: string, error: { message: string } | null): never {
 }
 
 export const getSettings = cache(async (): Promise<Settings> => {
-  const { data, error } = await serviceClient().from("settings").select(settingsColumns).single();
-  if (error || !data) fail("the restaurant settings", error);
-  return { ...data, tax_percent: Number(data.tax_percent), room_tax_percent: Number(data.room_tax_percent) };
+  return readSettings(serviceClient());
 });
+
+type SettingsReader = { from: ReturnType<typeof serviceClient>["from"] };
+
+/**
+ * The settings row. On a database without the room pause yet (column 42703 missing), rooms follow the restaurant's
+ * switch, so the site keeps working while the migration waits.
+ */
+export async function readSettings(client: SettingsReader): Promise<Settings> {
+  const first = await client.from("settings").select(settingsColumns).single();
+  let row = first.data as unknown as Omit<Settings, "accepting_room_orders"> & { accepting_room_orders?: boolean };
+  if (first.error?.code === "42703") {
+    const older = await client.from("settings").select(settingsColumnsBeforeRoomPause).single();
+    if (older.error || !older.data) fail("the restaurant settings", older.error);
+    row = older.data as unknown as typeof row;
+  } else if (first.error || !first.data) fail("the restaurant settings", first.error);
+  return {
+    ...row,
+    accepting_room_orders: row.accepting_room_orders ?? row.accepting_orders,
+    tax_percent: Number(row.tax_percent),
+    room_tax_percent: Number(row.room_tax_percent)
+  };
+}
 
 /** The demo seed's fixed table and room codes (de30…0001 and so on), which only the showcase may use. */
 const demoTableCode = /^de30{18}\d{3}$/;

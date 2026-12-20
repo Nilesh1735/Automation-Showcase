@@ -376,7 +376,9 @@ export function Ordering({
               className="mt-3 rounded-xl border border-nonveg/30 bg-nonveg/5 px-3 py-2 text-sm text-nonveg"
               role="status"
             >
-              The kitchen isn&apos;t taking orders right now. You can still browse the menu.
+              {isRoom
+                ? "Room service isn't taking orders right now. You can still browse the menu."
+                : "The kitchen isn't taking orders right now. You can still browse the menu."}
             </p>
           )}
           {cartNotice && (

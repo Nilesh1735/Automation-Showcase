@@ -177,9 +177,15 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
         <div className="mt-3 space-y-3">
           <Toggle
             name="accepting_orders"
-            label="Accepting orders"
-            hint="Switch off to pause new orders from tables."
+            label="Accepting restaurant orders"
+            hint="Tables and counters. Switch off to pause their new orders."
             defaultChecked={settings.accepting_orders}
+          />
+          <Toggle
+            name="accepting_room_orders"
+            label="Accepting room orders"
+            hint="Hotel rooms. Switch off to pause room service on its own."
+            defaultChecked={settings.accepting_room_orders}
           />
           <div className="grid gap-4 sm:grid-cols-2">
             <div>

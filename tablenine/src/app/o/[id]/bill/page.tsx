@@ -32,7 +32,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/o/[
         </Link>
       </div>
 
-      <article className="card p-5 print:border-0 print:p-0">
+      <article data-receipt className="card p-5 print:border-0 print:p-0">
         <header className="text-center">
           <p className="text-xl font-semibold tracking-tight">{settings.restaurant_name}</p>
           {settings.address && <p className="mt-1 text-sm whitespace-pre-line text-muted">{settings.address}</p>}

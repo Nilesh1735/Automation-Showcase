@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Printer,
   QrCode,
   ReceiptText,
   Settings,
@@ -30,6 +31,12 @@ const links = [
     href: "/admin/orders",
     label: "Orders",
     icon: ChefHat,
+    roles: ["owner", "manager", "cashier", "kitchen"]
+  },
+  {
+    href: "/admin/printer",
+    label: "Printer",
+    icon: Printer,
     roles: ["owner", "manager", "cashier", "kitchen"]
   },
   {

@@ -13,6 +13,7 @@ import { hmacSha256Hex, randomCode, safeEqual } from "@/lib/crypto";
 import { checkOrderToken, getMenu, getSettings, getTableByCode } from "@/lib/data";
 import { hasOtpSecret, isDemo, otpMode, otpSecret, whatsappConfig, whatsappDailyCodeLimit } from "@/lib/env";
 import { limitMessage } from "@/lib/messages";
+import { ordersOpen } from "@/lib/pause";
 import { type PaymentMethod, paymentRefusal } from "@/lib/payments";
 import { requestIp, takeVisitorHit } from "@/lib/ratelimit";
 import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
@@ -308,8 +309,12 @@ export async function placeOrder(input: PlaceOrderInput, turnstileToken?: string
   const loaded = await Promise.all([getSettings(), getMenu()]).catch(() => null);
   if (!loaded) return refused("We couldn't place your order. Please try again.");
   const [settings, menu] = loaded;
-  if (!settings.accepting_orders)
-    return refused(`${settings.restaurant_name} isn't taking orders right now. Please ask the staff.`);
+  if (!ordersOpen(settings, table.room))
+    return refused(
+      table.room
+        ? `${settings.restaurant_name} isn't taking room orders right now. Please call the front desk.`
+        : `${settings.restaurant_name} isn't taking orders right now. Please ask the staff.`
+    );
   const refusal = paymentRefusal(input.payment, settings, table.room);
   if (refusal) return refused(refusal);
   if (stay && !(await stayIsOpen(stay, table.id)))
