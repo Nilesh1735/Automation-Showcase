@@ -5,7 +5,8 @@ import {
   chainTotals,
   type OutletSummary,
   outletSummarySchema,
-  parseChainOutlets
+  parseChainOutlets,
+  sampleOutlets
 } from "@/lib/chain-report";
 
 const summary = (outlet: string, overrides: Partial<OutletSummary> = {}): OutletSummary => ({
@@ -123,5 +124,51 @@ describe("chainTotals", () => {
     expect(totals.averageBill).toBe(0);
     expect(totals.rating.average).toBeNull();
     expect(chainTotals([summary("A", { rating: { count: 0, average: null } })]).rating.average).toBeNull();
+  });
+});
+
+describe("sampleOutlets", () => {
+  it("makes two labelled outlets from this outlet's own numbers, scaled", () => {
+    const [small, large] = sampleOutlets(summary("Main"));
+    expect(small?.outlet).toBe("Outlet 2 (sample)");
+    expect(large?.outlet).toBe("Outlet 3 (sample)");
+    expect(small?.bills).toEqual({ count: 1, voided: 0, total: 70_000 });
+    expect(large?.bills).toEqual({ count: 3, voided: 0, total: 125_000 });
+    expect(large?.paidVia.upi).toEqual({ count: 1, total: 75_000 });
+    expect(large?.topDishes).toEqual([
+      { name: "Masala Chai", quantity: 5 },
+      { name: "Paneer Tikka", quantity: 3 }
+    ]);
+    expect(small?.rating).toEqual({ count: 1, average: 4.2 });
+    expect(large?.rating).toEqual({ count: 3, average: 4.7 });
+  });
+
+  it("passes the schema and keeps an empty period empty", () => {
+    for (const outlet of sampleOutlets(summary("Main")))
+      expect(outletSummarySchema.safeParse(outlet).success).toBe(true);
+    const quiet = summary("Main", {
+      bills: { count: 0, voided: 0, total: 0 },
+      paidVia: {},
+      orders: { count: 0, cancelled: 0 },
+      topDishes: [],
+      rating: { count: 0, average: null }
+    });
+    for (const outlet of sampleOutlets(quiet)) {
+      expect(outlet.bills.total).toBe(0);
+      expect(outlet.topDishes).toEqual([]);
+      expect(outlet.rating.average).toBeNull();
+    }
+  });
+
+  it("never carries over low stock and keeps ratings between 1 and 5", () => {
+    const own = summary("Main", {
+      lowStock: [{ name: "Milk", onHand: 1, reorderLevel: 5, unit: "l" }],
+      lowStockCount: 1,
+      rating: { count: 4, average: 4.9 }
+    });
+    const [small, large] = sampleOutlets(own);
+    expect(small?.lowStockCount).toBe(0);
+    expect(large?.lowStock).toEqual([]);
+    expect(large?.rating.average).toBe(5);
   });
 });

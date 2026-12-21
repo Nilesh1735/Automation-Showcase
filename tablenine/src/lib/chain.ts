@@ -8,10 +8,12 @@ import {
   type OutletSummary,
   outletSummarySchema,
   parseChainOutlets,
-  rawSummarySchema
+  rawSummarySchema,
+  sampleOutlets
 } from "@/lib/chain-report";
 import { safeEqual } from "@/lib/crypto";
 import { lastIndiaDays } from "@/lib/dashboard";
+import { isDemo } from "@/lib/env";
 import { serviceClient } from "@/lib/supabase/server";
 
 /**
@@ -28,9 +30,17 @@ export function chainOutlets(): ChainOutlet[] {
   return parseChainOutlets(process.env.CHAIN_OUTLETS);
 }
 
-/** Whether this copy shows the chain view: a secret and at least one other outlet to read. */
+/**
+ * Whether the chain view shows sample outlets beside this one: only on the showcase, and only while no real chain is
+ * set up there, so a real CHAIN_SECRET always wins.
+ */
+export function chainSamplesOn() {
+  return isDemo() && chainSecret() === null;
+}
+
+/** Whether this copy shows the chain view: a secret and at least one other outlet to read, or the showcase samples. */
 export function chainViewOn() {
-  return chainSecret() !== null && chainOutlets().length > 0;
+  return chainSamplesOn() || (chainSecret() !== null && chainOutlets().length > 0);
 }
 
 /** Whether a request carries this chain's secret as "Authorization: Bearer <secret>". */
@@ -81,15 +91,27 @@ export async function remoteSummary(outlet: ChainOutlet, days: ChainPeriod, secr
   }
 }
 
-/** This outlet and every listed one, this outlet first. */
+function ownResult(days: ChainPeriod) {
+  return localSummary(days).then(
+    (summary): OutletResult => ({ ok: true, url: null, summary }),
+    (): OutletResult => ({ ok: false, url: "", name: "This outlet", error: "Its own numbers didn't load." })
+  );
+}
+
+/** This outlet and every listed one, this outlet first. On the showcase, this outlet and its sample outlets. */
 export async function chainResults(days: ChainPeriod): Promise<OutletResult[]> {
+  if (chainSamplesOn()) {
+    const own = await ownResult(days);
+    if (!own.ok) return [own];
+    return [
+      own,
+      ...sampleOutlets(own.summary).map((summary): OutletResult => ({ ok: true, url: null, summary, sample: true }))
+    ];
+  }
   const secret = chainSecret();
   if (!secret) return [];
   const [own, ...others] = await Promise.all([
-    localSummary(days).then(
-      (summary): OutletResult => ({ ok: true, url: null, summary }),
-      (): OutletResult => ({ ok: false, url: "", name: "This outlet", error: "Its own numbers didn't load." })
-    ),
+    ownResult(days),
     ...chainOutlets().map((outlet) => remoteSummary(outlet, days, secret))
   ]);
   return [own as OutletResult, ...others];
