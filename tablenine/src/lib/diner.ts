@@ -46,7 +46,7 @@ const orderWindowMinutes = 10;
 /** The sales demo shows its code on screen anyway, so a fixed one is easier to type during a walkthrough. */
 const demoCode = "123456";
 /** Live (not cancelled) orders per QR code, so staff free a table by cancelling junk. One network gets far fewer. */
-const maxOrdersPerTable = 15;
+const maxOrdersPerTable = 24;
 const maxOrdersPerPickupPoint = 120;
 const payableStatuses = ["unpaid", "pending", "failed"] as const;
 const tableCodeShape = /^[0-9a-f]{24}$/;

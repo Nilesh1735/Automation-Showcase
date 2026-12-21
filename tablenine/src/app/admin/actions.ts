@@ -424,9 +424,18 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
   if (!values.restaurant_name) return failed("Enter the name guests know you by.");
   if (!hasAWayToPay(values)) return failed("Keep at least one way to pay switched on.");
   const supabase = await staffClient();
-  let { error } = await supabase.from("settings").update(values).eq("id", true);
+  // The drawn areas are only ever removed here, never changed, so a save without the box ticked leaves it alone.
+  const removeArea = form.get("venue_area_remove") === "on";
+  let { error } = await supabase
+    .from("settings")
+    .update(removeArea ? { ...values, venue_areas: null } : values)
+    .eq("id", true);
+  if (removeArea && error?.code === "42703") {
+    // A database without the drawn areas yet: save everything else.
+    ({ error } = await supabase.from("settings").update(values).eq("id", true));
+  }
   if (error?.code === "42703") {
-    // A database without the venue location yet: save everything else.
+    // Nor the venue location.
     const { venue_lat: _lat, venue_lng: _lng, venue_radius_m: _radius, ...beforeVenue } = values;
     ({ error } = await supabase.from("settings").update(beforeVenue).eq("id", true));
     if (error?.code === "42703") {

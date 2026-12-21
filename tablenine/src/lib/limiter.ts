@@ -29,7 +29,7 @@ export const visitorLimits: Record<HitKind, Limits> = {
     wide: { perMinute: 45, perHour: 300 }
   },
   order: {
-    person: { perMinute: 4, perHour: 20 },
+    person: { perMinute: 5, perHour: 20 },
     network: { perMinute: 20, perHour: 150 },
     wide: { perMinute: 60, perHour: 450 }
   },
@@ -64,7 +64,7 @@ export const placeLimits: Record<"code" | "order", { table: Window; pickup: Wind
     pickup: { perMinute: 10, perTenMinutes: 35, perHour: 150 }
   },
   order: {
-    table: { perMinute: 2, perTenMinutes: 3, perHour: 10 },
+    table: { perMinute: 5, perTenMinutes: 6, perHour: 20 },
     pickup: { perMinute: 8, perTenMinutes: 30, perHour: 150 }
   }
 };

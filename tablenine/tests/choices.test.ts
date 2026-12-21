@@ -572,9 +572,9 @@ describe("pickup wording", () => {
 
 describe("pickup-aware limits", () => {
   it("allows a pickup point more orders than a table", () => {
-    expect(tableOrderLimitReached(15, false)).toBe(true);
-    expect(tableOrderLimitReached(15, true)).toBe(false);
-    expect(tableOrderLimitReached(14)).toBe(false);
+    expect(tableOrderLimitReached(24, false)).toBe(true);
+    expect(tableOrderLimitReached(24, true)).toBe(false);
+    expect(tableOrderLimitReached(23)).toBe(false);
     expect(tableOrderLimitReached(119, true)).toBe(false);
     expect(tableOrderLimitReached(120, true)).toBe(true);
   });

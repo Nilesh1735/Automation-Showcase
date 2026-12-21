@@ -102,7 +102,7 @@ describe("visitorWideNetwork", () => {
 
 describe("limits", () => {
   it("keep one network's share of a QR code well under the per-code limits", () => {
-    expect(placeLimits.order.table.perTenMinutes ?? 0).toBeLessThanOrEqual(15 / 4);
+    expect(placeLimits.order.table.perTenMinutes ?? 0).toBeLessThanOrEqual(24 / 4);
     expect(placeLimits.order.pickup.perTenMinutes ?? 0).toBeLessThanOrEqual(120 / 4);
     expect(placeLimits.code.table.perTenMinutes ?? 0).toBeLessThanOrEqual(30 / 4);
     expect(placeLimits.code.pickup.perTenMinutes ?? 0).toBeLessThanOrEqual(150 / 4);
