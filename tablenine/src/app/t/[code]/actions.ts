@@ -32,6 +32,13 @@ export async function verifyRoomPinAction(tableCode: string, pin: string) {
   return input.success ? verifyRoomPin(input.data.tableCode, input.data.pin) : invalid;
 }
 
+/** The phone's position: degrees, and how far off it may be in metres. */
+const spotSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  accuracy: z.number().min(0).max(1_000_000)
+});
+
 const orderSchema = z.object({
   tableCode: short(64),
   cart: z
@@ -51,6 +58,7 @@ const orderSchema = z.object({
   payment: z.enum(["counter", "online", "upi", "room"]),
   guest: z.object({ name: short(80), phone: short(20), proof: short(200), optIn: z.boolean() }).nullable(),
   stayProof: short(200).nullable().optional(),
+  location: spotSchema.nullable().optional(),
   turnstileToken: turnstile
 });
 
@@ -80,8 +88,10 @@ export async function confirmPaymentAction(orderId: string, token: string, payme
   );
 }
 
-export async function switchToCounterAction(orderId: string, token: string) {
-  const input = tokenSchema.safeParse({ orderId, token });
+export async function switchToCounterAction(orderId: string, token: string, location?: unknown) {
+  const input = tokenSchema
+    .extend({ location: spotSchema.nullable().optional() })
+    .safeParse({ orderId, token, location });
   if (!input.success) return invalid;
-  return (await paymentLimit()) ?? switchToCounter(input.data.orderId, input.data.token);
+  return (await paymentLimit()) ?? switchToCounter(input.data.orderId, input.data.token, input.data.location);
 }

@@ -4,6 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { type FormState, saveSettingsAction } from "@/app/admin/actions";
 import { isHexColor, textOn } from "@/lib/core";
 import type { Settings } from "@/lib/data";
+import { VenueFields } from "./VenueFields";
 
 const initial: FormState = { error: "" };
 
@@ -305,6 +306,13 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
             </p>
           </div>
         </div>
+      </section>
+
+      <section className="card p-4 sm:p-5" aria-labelledby="s-venue">
+        <h2 id="s-venue" className="text-lg font-semibold">
+          Pay at the counter only when here
+        </h2>
+        <VenueFields lat={settings.venue_lat} lng={settings.venue_lng} radius={settings.venue_radius_m} />
       </section>
 
       <section className="card p-4 sm:p-5" aria-labelledby="s-upi">

@@ -39,8 +39,10 @@ import {
   resolveChoices
 } from "@/lib/core";
 import type { Category, MenuItem, Settings } from "@/lib/data";
+import { currentSpot } from "@/lib/guest-location";
 import { dinerMessage } from "@/lib/messages";
 import { type PaymentMethod, paymentChoices } from "@/lib/payments";
+import { type GuestSpot, venuePoint } from "@/lib/venue";
 import {
   confirmPaymentAction,
   placeOrderAction,
@@ -850,6 +852,9 @@ function Checkout({
   const nameInput = useRef<HTMLInputElement>(null);
   const [check, setCheck] = useState<CheckState>({ step: "number", error: "" });
   const payChoices = paymentChoices(settings, isRoom);
+  // Paying at the counter needs the guest at the venue when the owner saved its location; the server checks it.
+  const counterNeedsSpot = !isRoom && venuePoint(settings) !== null;
+  const [locating, setLocating] = useState(false);
   const [payment, setPayment] = useState<PaymentMethod>(payChoices[0] ?? "counter");
   const proofKey = `tablenine:stay:${tableCode}`;
   const [pin, setPin] = useState("");
@@ -1000,12 +1005,18 @@ function Checkout({
     if (payment === "room" && !stayProof) return setError("Please check your room PIN first.");
     attempt(
       async () => {
+        let location: GuestSpot | null = null;
+        if (payment === "counter" && counterNeedsSpot) {
+          setLocating(true);
+          location = await currentSpot().finally(() => setLocating(false));
+        }
         const result = await placeOrderAction({
           tableCode,
           cart: lines.map((line) => ({ itemId: line.item.id, quantity: line.quantity, choices: line.choices })),
           note,
           payment,
           stayProof: payment === "room" ? stayProof : null,
+          location,
           guest: check.step === "checked" ? { name, phone: check.phone, proof: check.proof, optIn } : null,
           turnstileToken: await human.getToken()
         });
@@ -1078,7 +1089,14 @@ function Checkout({
     attempt(
       async () => {
         if (!paymentStuck) return;
-        await switchToCounterAction(paymentStuck.orderId, paymentStuck.token);
+        setError("");
+        let location: GuestSpot | null = null;
+        if (counterNeedsSpot) {
+          setLocating(true);
+          location = await currentSpot().finally(() => setLocating(false));
+        }
+        const result = await switchToCounterAction(paymentStuck.orderId, paymentStuck.token, location);
+        if (!result.ok && result.error !== "This order is already paid.") return setError(result.error);
         onPlaced(paymentStuck.path);
       },
       () => setError("We couldn't switch to paying at the counter. Please ask the staff.")
@@ -1343,6 +1361,11 @@ function Checkout({
                 </div>
               </fieldset>
             )}
+            {payment === "counter" && counterNeedsSpot && payChoices.includes("counter") && (
+              <p className="mt-2 text-sm text-muted">
+                To pay at the counter, we check you're here using your phone's location.
+              </p>
+            )}
             {payment === "room" && payChoices.includes("room") && (
               <div className="mt-4">
                 {stayProof ? (
@@ -1462,13 +1485,15 @@ function Checkout({
                   pending || !settings.accepting_orders || payChoices.length === 0 || (payment === "room" && !stayProof)
                 }
               >
-                {pending && codeWork === null
-                  ? "Placing your order…"
-                  : payment === "online"
-                    ? `Pay ${formatPaise(totals.total)}`
-                    : payment === "upi"
-                      ? `Place order and pay by UPI · ${formatPaise(totals.total)}`
-                      : `Place order · ${formatPaise(totals.total)}`}
+                {locating
+                  ? "Checking your location…"
+                  : pending && codeWork === null
+                    ? "Placing your order…"
+                    : payment === "online"
+                      ? `Pay ${formatPaise(totals.total)}`
+                      : payment === "upi"
+                        ? `Place order and pay by UPI · ${formatPaise(totals.total)}`
+                        : `Place order · ${formatPaise(totals.total)}`}
               </button>
             )}
           </div>
