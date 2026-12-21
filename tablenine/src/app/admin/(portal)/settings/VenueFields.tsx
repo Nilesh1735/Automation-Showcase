@@ -1,11 +1,19 @@
 "use client";
 
-import { LocateFixed } from "lucide-react";
+import { ExternalLink, LocateFixed } from "lucide-react";
 import { useState } from "react";
-import { maxVenueRadius, minVenueRadius } from "@/lib/venue";
+import { isLatitude, isLongitude, maxVenueRadius, minVenueRadius } from "@/lib/venue";
 
 /** Six decimal places is about 10 cm, more than a phone can tell. */
 const coordinate = (value: number) => String(Math.round(value * 1e6) / 1e6);
+
+/** A Google Maps link that drops a pin on the point, or null until both numbers are valid. */
+function mapLink(latText: string, lngText: string) {
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  if (!latText.trim() || !lngText.trim() || !isLatitude(lat) || !isLongitude(lng)) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+}
 
 /**
  * The venue's location for the pay-at-counter check. The owner taps the button while standing in the venue, so the
@@ -16,6 +24,7 @@ export function VenueFields({ lat, lng, radius }: { lat: number | null; lng: num
   const [lngText, setLngText] = useState(lng === null ? "" : coordinate(lng));
   const [status, setStatus] = useState("");
   const [locating, setLocating] = useState(false);
+  const map = mapLink(latText, lngText);
 
   const locateHere = () => {
     if (!("geolocation" in navigator)) return setStatus("This browser can't share its location.");
@@ -114,9 +123,21 @@ export function VenueFields({ lat, lng, radius }: { lat: number | null; lng: num
           />
         </div>
       </div>
+      {map && (
+        <a
+          href={map}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold underline"
+        >
+          Open in Google Maps
+          <ExternalLink className="size-4" aria-hidden />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      )}
       <p className="text-xs text-muted">
-        Leave the location empty to skip the check. Phone locations indoors can be off by 20 to 80 m, so a little extra
-        is allowed.
+        Check the pin sits on your restaurant or cafe. Leave the location empty to skip the check. Phone locations
+        indoors can be off by 20 to 80 m, so a little extra is allowed.
       </p>
     </div>
   );
