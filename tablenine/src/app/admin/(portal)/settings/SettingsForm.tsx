@@ -312,12 +312,7 @@ export function SettingsForm({ settings, payOnlineAvailable }: { settings: Setti
         <h2 id="s-venue" className="text-lg font-semibold">
           Pay at the counter only when here
         </h2>
-        <VenueFields
-          lat={settings.venue_lat}
-          lng={settings.venue_lng}
-          radius={settings.venue_radius_m}
-          areas={settings.venue_areas}
-        />
+        <VenueFields areas={settings.venue_areas} />
       </section>
 
       <section className="card p-4 sm:p-5" aria-labelledby="s-upi">

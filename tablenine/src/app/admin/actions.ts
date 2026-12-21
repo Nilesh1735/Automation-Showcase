@@ -26,7 +26,6 @@ import { requireFrontDesk, requireManager, requireOwner, requireStaff } from "@/
 import { readStaffSession } from "@/lib/staff-session";
 import { passwordCheckClient, serviceClient, staffClient } from "@/lib/supabase/server";
 import { turnstileRefusal } from "@/lib/turnstile";
-import { defaultVenueRadius, isLatitude, isLongitude, venueRadius } from "@/lib/venue";
 
 // Staff actions. Each one checks who is signed in, and runs as that person so the database's policies apply too.
 
@@ -355,27 +354,6 @@ function invoicePrefix(value: FormDataEntryValue | null) {
   return /^[A-Z0-9]{1,4}$/.test(text) ? text : "INV";
 }
 
-/** The venue's location and radius from the settings form: both coordinates or neither. */
-function venueFrom(
-  form: FormData
-):
-  | { ok: true; value: { venue_lat: number | null; venue_lng: number | null; venue_radius_m: number } }
-  | { ok: false; error: string } {
-  const latText = String(form.get("venue_lat") ?? "")
-    .trim()
-    .slice(0, 30);
-  const lngText = String(form.get("venue_lng") ?? "")
-    .trim()
-    .slice(0, 30);
-  const radius = venueRadius(Number(form.get("venue_radius_m") || defaultVenueRadius));
-  if (!latText && !lngText) return { ok: true, value: { venue_lat: null, venue_lng: null, venue_radius_m: radius } };
-  const lat = Number(latText);
-  const lng = Number(lngText);
-  if (!latText || !lngText || !isLatitude(lat) || !isLongitude(lng))
-    return { ok: false, error: "Use this device's location again, or clear both location fields." };
-  return { ok: true, value: { venue_lat: lat, venue_lng: lng, venue_radius_m: radius } };
-}
-
 export async function saveSettingsAction(_state: FormState, form: FormData): Promise<FormState> {
   await requireManager();
   const color = String(form.get("brand_color") ?? "");
@@ -396,8 +374,6 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     gstin: String(form.get("gstin") ?? "").slice(0, 40)
   });
   if (!upi.ok) return failed(upi.error);
-  const venue = venueFrom(form);
-  if (!venue.ok) return failed(venue.error);
   const values = {
     restaurant_name: cleanText(form.get("restaurant_name"), 80),
     tagline: cleanText(form.get("tagline"), 140),
@@ -418,8 +394,7 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     review_url: review.data,
     room_rate_paise: roomRate,
     room_tax_percent: Number.isFinite(roomTax) ? Math.min(50, Math.max(0, Math.round(roomTax * 100) / 100)) : 0,
-    ...upi.value,
-    ...venue.value
+    ...upi.value
   };
   if (!values.restaurant_name) return failed("Enter the name guests know you by.");
   if (!hasAWayToPay(values)) return failed("Keep at least one way to pay switched on.");
@@ -435,14 +410,9 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
     ({ error } = await supabase.from("settings").update(values).eq("id", true));
   }
   if (error?.code === "42703") {
-    // Nor the venue location.
-    const { venue_lat: _lat, venue_lng: _lng, venue_radius_m: _radius, ...beforeVenue } = values;
-    ({ error } = await supabase.from("settings").update(beforeVenue).eq("id", true));
-    if (error?.code === "42703") {
-      // Nor the room pause.
-      const { accepting_room_orders: _rooms, ...rest } = beforeVenue;
-      ({ error } = await supabase.from("settings").update(rest).eq("id", true));
-    }
+    // Nor the room pause.
+    const { accepting_room_orders: _rooms, ...rest } = values;
+    ({ error } = await supabase.from("settings").update(rest).eq("id", true));
   }
   revalidatePath("/admin", "layout");
   return error ? failed() : { error: "", done: "Settings saved." };
