@@ -4,8 +4,7 @@ import {
   orderColumns,
   settingsColumns,
   settingsColumnsBeforeArea,
-  settingsColumnsBeforeRoomPause,
-  settingsColumnsBeforeVenue
+  settingsColumnsBeforeRoomPause
 } from "@/lib/columns";
 import { type ChoiceGroup, type OrderStatus, readChoices } from "@/lib/core";
 import { safeEqual } from "@/lib/crypto";
@@ -44,11 +43,7 @@ export type Settings = {
   /** The room price per night the check-in form starts from. */
   room_rate_paise: number;
   room_tax_percent: number;
-  /** The venue's location for the pay-at-counter check, or null for no check. */
-  venue_lat: number | null;
-  venue_lng: number | null;
-  venue_radius_m: number;
-  /** Drawn areas around the venue that replace the point and distance, or null. */
+  /** Drawn areas a guest must be inside to pay at the counter, or null for no check. */
   venue_areas: VenueArea[] | null;
 };
 
@@ -125,19 +120,14 @@ type SettingsReader = { from: ReturnType<typeof serviceClient>["from"] };
 
 /**
  * The settings row. On a database without the newer columns yet (42703), it reads what is there: rooms follow the
- * restaurant's switch and there is no venue location, so the site keeps working while a migration waits.
+ * restaurant's switch and no area is drawn, so the site keeps working while a migration waits.
  */
 export async function readSettings(client: SettingsReader): Promise<Settings> {
-  type Newer = "accepting_room_orders" | "venue_lat" | "venue_lng" | "venue_radius_m" | "venue_areas";
+  type Newer = "accepting_room_orders" | "venue_areas";
   type Row = Omit<Settings, Newer> & Partial<Omit<Pick<Settings, Newer>, "venue_areas">> & { venue_areas?: unknown };
   let row: Row | null = null;
   let lastError: { code?: string; message: string } | null = null;
-  for (const columns of [
-    settingsColumns,
-    settingsColumnsBeforeArea,
-    settingsColumnsBeforeVenue,
-    settingsColumnsBeforeRoomPause
-  ]) {
+  for (const columns of [settingsColumns, settingsColumnsBeforeArea, settingsColumnsBeforeRoomPause]) {
     const read = await client.from("settings").select(columns).single();
     if (!read.error && read.data) {
       row = read.data as unknown as Row;
@@ -152,9 +142,6 @@ export async function readSettings(client: SettingsReader): Promise<Settings> {
     accepting_room_orders: row.accepting_room_orders ?? row.accepting_orders,
     tax_percent: Number(row.tax_percent),
     room_tax_percent: Number(row.room_tax_percent),
-    venue_lat: row.venue_lat ?? null,
-    venue_lng: row.venue_lng ?? null,
-    venue_radius_m: row.venue_radius_m ?? 50,
     venue_areas: parseVenueAreas(row.venue_areas)
   };
 }
