@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  areaAccuracyAllowance,
+  type AreaCorner,
   checkSpot,
   counterSpotRefusal,
   distanceMeters,
+  distanceToArea,
+  distanceToAreas,
   maxAccuracyAllowance,
+  parseVenueArea,
+  parseVenueAreas,
+  venueCheckOn,
   venuePoint,
   venueRadius
 } from "@/lib/venue";
@@ -67,7 +74,9 @@ describe("counterSpotRefusal", () => {
   it("offers paying now only when there is another way to pay", () => {
     expect(counterSpotRefusal(venue, null, true)).toMatch(/allow location.*pay now instead/);
     expect(counterSpotRefusal(venue, null, false)).not.toMatch(/pay now/);
-    expect(counterSpotRefusal(venue, { ...north(500), accuracy: 10 }, true)).toMatch(/only when you're here/);
+    expect(counterSpotRefusal(venue, { ...north(500), accuracy: 10 }, true)).toMatch(
+      /Please come inside to pay at the counter/
+    );
   });
 });
 
@@ -78,5 +87,98 @@ describe("venueRadius", () => {
     expect(venueRadius(5000)).toBe(1000);
     expect(venueRadius(Number.NaN)).toBe(50);
     expect(venueRadius(49.6)).toBe(50);
+  });
+});
+
+describe("a drawn area", () => {
+  // Cafyara, Civil Lines, Prayagraj: about 11 m by 23 m.
+  const cafyara: AreaCorner[] = [
+    [25.4554593, 81.8355245],
+    [25.4554497, 81.8356331],
+    [25.4552537, 81.835569],
+    [25.4552655, 81.8355219]
+  ];
+  const settings = { venue_lat: null, venue_lng: null, venue_radius_m: 50, venue_areas: [cafyara] };
+  const middle = { lat: 25.45535705, lng: 81.83556213 };
+  /** Metres north of the area's top edge, at the same longitude. */
+  const aboveTop = (metres: number) => ({ lat: 25.4554545 + metres / 111_195, lng: 81.83558 });
+
+  it("reads only 3 to 20 valid corners", () => {
+    expect(parseVenueArea(cafyara)).toEqual(cafyara);
+    expect(parseVenueArea(cafyara.slice(0, 2))).toBeNull();
+    expect(parseVenueArea([...cafyara, [95, 81]])).toBeNull();
+    expect(parseVenueArea(Array.from({ length: 21 }, () => [25.45, 81.83]))).toBeNull();
+    expect(parseVenueArea("not an area")).toBeNull();
+    expect(parseVenueArea(null)).toBeNull();
+  });
+
+  it("turns the check on by itself", () => {
+    expect(venueCheckOn(settings)).toBe(true);
+    expect(venueCheckOn({ ...settings, venue_areas: null })).toBe(false);
+    expect(checkSpot(settings, null)).toBe("no-location");
+  });
+
+  it("measures 0 inside and the distance to the nearest edge outside", () => {
+    expect(distanceToArea(cafyara, middle)).toBe(0);
+    expect(distanceToArea(cafyara, aboveTop(10))).toBeCloseTo(10, 0);
+  });
+
+  it("accepts a guest inside, even with a poor reading", () => {
+    expect(checkSpot(settings, { ...middle, accuracy: 0 })).toBe("inside");
+    expect(checkSpot(settings, { ...middle, accuracy: 80 })).toBe("inside");
+  });
+
+  it("gives an unsure phone a little room past the edge, and no more", () => {
+    expect(checkSpot(settings, { ...aboveTop(10), accuracy: 5 })).toBe("too-far");
+    expect(checkSpot(settings, { ...aboveTop(10), accuracy: 12 })).toBe("inside");
+    expect(checkSpot(settings, { ...aboveTop(areaAccuracyAllowance + 5), accuracy: 100 })).toBe("too-far");
+  });
+
+  it("replaces the point and distance", () => {
+    const both = { venue_lat: middle.lat, venue_lng: middle.lng, venue_radius_m: 1000, venue_areas: [cafyara] };
+    expect(checkSpot(both, { ...aboveTop(40), accuracy: 1 })).toBe("too-far");
+  });
+
+  it("asks a guest outside to come inside", () => {
+    expect(counterSpotRefusal(settings, { ...aboveTop(40), accuracy: 1 }, true)).toBe(
+      "Please come inside to pay at the counter. Or pay now instead."
+    );
+    expect(counterSpotRefusal(settings, { ...middle, accuracy: 10 }, true)).toBeNull();
+  });
+});
+
+describe("several drawn areas", () => {
+  const cafyara: AreaCorner[] = [
+    [25.4554593, 81.8355245],
+    [25.4554497, 81.8356331],
+    [25.4552537, 81.835569],
+    [25.4552655, 81.8355219]
+  ];
+  // A square of about 11 m around a second spot, about 1.7 km away.
+  const second: AreaCorner[] = [
+    [25.469025, 81.827],
+    [25.469025, 81.8271],
+    [25.468925, 81.8271],
+    [25.468925, 81.827]
+  ];
+  const settings = { venue_lat: null, venue_lng: null, venue_radius_m: 50, venue_areas: [cafyara, second] };
+
+  it("keeps the valid areas and drops the rest", () => {
+    expect(parseVenueAreas([cafyara, second])).toEqual([cafyara, second]);
+    expect(parseVenueAreas([cafyara, [[1, 2]], "no"])).toEqual([cafyara]);
+    expect(parseVenueAreas([[[1, 2]]])).toBeNull();
+    expect(parseVenueAreas([])).toBeNull();
+    expect(parseVenueAreas(cafyara)).toBeNull();
+    expect(parseVenueAreas(Array.from({ length: 12 }, () => second))).toHaveLength(10);
+  });
+
+  it("accepts a guest inside any of them", () => {
+    expect(checkSpot(settings, { lat: 25.45535705, lng: 81.83556213, accuracy: 10 })).toBe("inside");
+    expect(checkSpot(settings, { lat: 25.468975, lng: 81.82705, accuracy: 10 })).toBe("inside");
+  });
+
+  it("refuses a guest outside all of them", () => {
+    expect(checkSpot(settings, { lat: 25.4622, lng: 81.8313, accuracy: 10 })).toBe("too-far");
+    expect(distanceToAreas([cafyara, second], { lat: 25.468975, lng: 81.82705 })).toBe(0);
   });
 });

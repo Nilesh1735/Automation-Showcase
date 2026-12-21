@@ -144,7 +144,7 @@ describe("placeOrder does the cheapest checks first", () => {
         }
       ]
     });
-    rows = { "orders:count": 15 };
+    rows = { "orders:count": 24 };
     expect(await placeOrder(order())).toMatchObject({ ok: false, error: /Lots of orders/ });
     const count = queries.find((query) => query.table === "orders");
     expect(count?.calls).toContainEqual(["neq", "status", "cancelled"]);

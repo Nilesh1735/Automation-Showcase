@@ -3,6 +3,7 @@ import { cache } from "react";
 import {
   orderColumns,
   settingsColumns,
+  settingsColumnsBeforeArea,
   settingsColumnsBeforeRoomPause,
   settingsColumnsBeforeVenue
 } from "@/lib/columns";
@@ -11,6 +12,7 @@ import { safeEqual } from "@/lib/crypto";
 import { isDemo } from "@/lib/env";
 import type { PaidVia, PaymentMethod, PaymentStatus } from "@/lib/payments";
 import { serviceClient } from "@/lib/supabase/server";
+import { parseVenueAreas, type VenueArea } from "@/lib/venue";
 
 export { orderColumns, settingsColumns };
 
@@ -46,6 +48,8 @@ export type Settings = {
   venue_lat: number | null;
   venue_lng: number | null;
   venue_radius_m: number;
+  /** Drawn areas around the venue that replace the point and distance, or null. */
+  venue_areas: VenueArea[] | null;
 };
 
 export type Category = { id: string; name: string; position: number };
@@ -124,11 +128,16 @@ type SettingsReader = { from: ReturnType<typeof serviceClient>["from"] };
  * restaurant's switch and there is no venue location, so the site keeps working while a migration waits.
  */
 export async function readSettings(client: SettingsReader): Promise<Settings> {
-  type Row = Omit<Settings, "accepting_room_orders" | "venue_lat" | "venue_lng" | "venue_radius_m"> &
-    Partial<Pick<Settings, "accepting_room_orders" | "venue_lat" | "venue_lng" | "venue_radius_m">>;
+  type Newer = "accepting_room_orders" | "venue_lat" | "venue_lng" | "venue_radius_m" | "venue_areas";
+  type Row = Omit<Settings, Newer> & Partial<Omit<Pick<Settings, Newer>, "venue_areas">> & { venue_areas?: unknown };
   let row: Row | null = null;
   let lastError: { code?: string; message: string } | null = null;
-  for (const columns of [settingsColumns, settingsColumnsBeforeVenue, settingsColumnsBeforeRoomPause]) {
+  for (const columns of [
+    settingsColumns,
+    settingsColumnsBeforeArea,
+    settingsColumnsBeforeVenue,
+    settingsColumnsBeforeRoomPause
+  ]) {
     const read = await client.from("settings").select(columns).single();
     if (!read.error && read.data) {
       row = read.data as unknown as Row;
@@ -145,7 +154,8 @@ export async function readSettings(client: SettingsReader): Promise<Settings> {
     room_tax_percent: Number(row.room_tax_percent),
     venue_lat: row.venue_lat ?? null,
     venue_lng: row.venue_lng ?? null,
-    venue_radius_m: row.venue_radius_m ?? 50
+    venue_radius_m: row.venue_radius_m ?? 50,
+    venue_areas: parseVenueAreas(row.venue_areas)
   };
 }
 

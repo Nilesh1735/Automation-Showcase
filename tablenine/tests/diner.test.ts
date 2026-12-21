@@ -64,9 +64,9 @@ describe("codeLimitError", () => {
 });
 
 describe("tableOrderLimitReached", () => {
-  it("allows fifteen live orders per table in the window", () => {
-    expect(tableOrderLimitReached(14)).toBe(false);
-    expect(tableOrderLimitReached(15)).toBe(true);
+  it("allows 24 live orders per table in the window", () => {
+    expect(tableOrderLimitReached(23)).toBe(false);
+    expect(tableOrderLimitReached(24)).toBe(true);
   });
 });
 

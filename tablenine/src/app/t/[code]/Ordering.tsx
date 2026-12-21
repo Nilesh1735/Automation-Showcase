@@ -42,7 +42,7 @@ import type { Category, MenuItem, Settings } from "@/lib/data";
 import { currentSpot } from "@/lib/guest-location";
 import { dinerMessage } from "@/lib/messages";
 import { type PaymentMethod, paymentChoices } from "@/lib/payments";
-import { type GuestSpot, venuePoint } from "@/lib/venue";
+import { type GuestSpot, venueCheckOn } from "@/lib/venue";
 import {
   confirmPaymentAction,
   placeOrderAction,
@@ -853,7 +853,7 @@ function Checkout({
   const [check, setCheck] = useState<CheckState>({ step: "number", error: "" });
   const payChoices = paymentChoices(settings, isRoom);
   // Paying at the counter needs the guest at the venue when the owner saved its location; the server checks it.
-  const counterNeedsSpot = !isRoom && venuePoint(settings) !== null;
+  const counterNeedsSpot = !isRoom && venueCheckOn(settings);
   const [locating, setLocating] = useState(false);
   const [payment, setPayment] = useState<PaymentMethod>(payChoices[0] ?? "counter");
   const proofKey = `tablenine:stay:${tableCode}`;
