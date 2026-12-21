@@ -31,11 +31,11 @@ export function chainOutlets(): ChainOutlet[] {
 }
 
 /**
- * Whether the chain view shows sample outlets beside this one: only on the showcase, and only while no real chain is
- * set up there, so a real CHAIN_SECRET always wins.
+ * Whether the chain view shows sample outlets beside this one: only on the showcase, and only while no other outlets
+ * are listed in CHAIN_OUTLETS, so a real chain always wins. CHAIN_SECRET alone doesn't turn the samples off.
  */
 export function chainSamplesOn() {
-  return isDemo() && chainSecret() === null;
+  return isDemo() && chainOutlets().length === 0;
 }
 
 /** Whether this copy shows the chain view: a secret and at least one other outlet to read, or the showcase samples. */
