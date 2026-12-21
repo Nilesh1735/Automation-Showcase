@@ -10,16 +10,17 @@ import {
   priceCart
 } from "@/lib/core";
 import { hmacSha256Hex, randomCode, safeEqual } from "@/lib/crypto";
-import { checkOrderToken, getMenu, getSettings, getTableByCode } from "@/lib/data";
+import { checkOrderToken, getMenu, getSettings, getTableByCode, type Settings } from "@/lib/data";
 import { hasOtpSecret, isDemo, otpMode, otpSecret, whatsappConfig, whatsappDailyCodeLimit } from "@/lib/env";
 import { limitMessage } from "@/lib/messages";
 import { ordersOpen } from "@/lib/pause";
-import { type PaymentMethod, paymentRefusal } from "@/lib/payments";
+import { type PaymentMethod, paymentChoices, paymentRefusal } from "@/lib/payments";
 import { requestIp, takeVisitorHit } from "@/lib/ratelimit";
 import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
 import { stayFromProof, stayIsOpen } from "@/lib/stays";
 import { serviceClient } from "@/lib/supabase/server";
 import { turnstileRefusal } from "@/lib/turnstile";
+import { counterSpotRefusal, type GuestSpot } from "@/lib/venue";
 import { sendWhatsAppCode } from "@/lib/whatsapp";
 
 /** What the diner side may do, each step checked on the server. Used by the server actions in app/t/[code]. */
@@ -254,6 +255,8 @@ export type PlaceOrderInput = {
   guest: { name: string; phone: string; proof: string; optIn: boolean } | null;
   /** Hotel rooms paying at checkout: the proof the guest got for typing the room PIN (src/lib/stays.ts). */
   stayProof?: string | null;
+  /** The phone's position, sent when paying at the counter and the venue has a location saved. */
+  location?: GuestSpot | null;
 };
 
 export type PlacedOrder = {
@@ -317,6 +320,8 @@ export async function placeOrder(input: PlaceOrderInput, turnstileToken?: string
     );
   const refusal = paymentRefusal(input.payment, settings, table.room);
   if (refusal) return refused(refusal);
+  const away = input.payment === "counter" ? counterSpotRefusal(settings, input.location, canPayNow(settings)) : null;
+  if (away) return refused(away);
   if (stay && !(await stayIsOpen(stay, table.id)))
     return refused("Your room PIN has changed or the room is checked out. Please ask the front desk.");
 
@@ -591,10 +596,31 @@ export async function applyPaymentEvent(
   }
 }
 
-/** The diner closed checkout without paying: they can pay at the counter (or the staff, in a room) instead. */
-export async function switchToCounter(orderId: string, token: string): Promise<Result<null>> {
+/** Whether a guest at a table has a way to pay other than the counter. */
+function canPayNow(settings: Settings) {
+  return paymentChoices(settings).some((choice) => choice !== "counter");
+}
+
+/**
+ * The diner closed checkout without paying: they can pay at the counter (or the staff, in a room) instead. Like
+ * choosing the counter at first, that needs them at the venue, except in a hotel room.
+ */
+export async function switchToCounter(
+  orderId: string,
+  token: string,
+  location?: GuestSpot | null
+): Promise<Result<null>> {
   if (!(await checkOrderToken(orderId, token))) return { ok: false, error: "We couldn't find that order." };
-  const { data } = await serviceClient()
+  const db = serviceClient();
+  const { data: order } = await db.from("orders").select("room").eq("id", orderId).maybeSingle();
+  if (!order) return { ok: false, error: "We couldn't find that order." };
+  if (!order.room) {
+    const settings = await getSettings().catch(() => null);
+    if (!settings) return { ok: false, error: "That didn't go through. Please try again, or tell the staff." };
+    const away = counterSpotRefusal(settings, location, false);
+    if (away) return { ok: false, error: `${away} Or try paying again.` };
+  }
+  const { data } = await db
     .from("orders")
     .update({ payment_method: "counter", payment_status: "unpaid" })
     .eq("id", orderId)
@@ -621,4 +647,32 @@ export async function markUpiSent(orderId: string, token: string): Promise<Resul
   return error
     ? { ok: false, error: "That didn't go through. Please try again, or tell the staff." }
     : { ok: true, value: null };
+}
+
+/* Feedback ------------------------------------------------------------------------------------------------------- */
+
+export const maxFeedbackComment = 500;
+
+/**
+ * The guest's 1-5 stars and an optional comment on a served order, once per order. Saved for the owner and managers
+ * to read; only the server writes it, after checking the order's link.
+ */
+export async function leaveFeedback(
+  orderId: string,
+  token: string,
+  rating: number,
+  comment: string
+): Promise<Result<null>> {
+  if (!(await checkOrderToken(orderId, token))) return { ok: false, error: "We couldn't find that order." };
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return { ok: false, error: "Please pick 1 to 5 stars." };
+  const db = serviceClient();
+  const { data: order } = await db.from("orders").select("status").eq("id", orderId).maybeSingle();
+  if (order?.status !== "served") return { ok: false, error: "You can rate your order once it's served." };
+  const { error } = await db.from("order_feedback").insert({
+    order_id: orderId,
+    rating,
+    comment: comment.replace(/\s+/g, " ").trim().slice(0, maxFeedbackComment)
+  });
+  if (error?.code === "23505") return { ok: false, error: "Thanks, we already have your rating for this order." };
+  return error ? { ok: false, error: "That didn't save. Please try again." } : { ok: true, value: null };
 }

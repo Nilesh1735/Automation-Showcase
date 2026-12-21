@@ -1,6 +1,11 @@
 import "server-only";
 import { cache } from "react";
-import { orderColumns, settingsColumns, settingsColumnsBeforeRoomPause } from "@/lib/columns";
+import {
+  orderColumns,
+  settingsColumns,
+  settingsColumnsBeforeRoomPause,
+  settingsColumnsBeforeVenue
+} from "@/lib/columns";
 import { type ChoiceGroup, type OrderStatus, readChoices } from "@/lib/core";
 import { safeEqual } from "@/lib/crypto";
 import { isDemo } from "@/lib/env";
@@ -37,6 +42,10 @@ export type Settings = {
   /** The room price per night the check-in form starts from. */
   room_rate_paise: number;
   room_tax_percent: number;
+  /** The venue's location for the pay-at-counter check, or null for no check. */
+  venue_lat: number | null;
+  venue_lng: number | null;
+  venue_radius_m: number;
 };
 
 export type Category = { id: string; name: string; position: number };
@@ -111,22 +120,32 @@ export const getSettings = cache(async (): Promise<Settings> => {
 type SettingsReader = { from: ReturnType<typeof serviceClient>["from"] };
 
 /**
- * The settings row. On a database without the room pause yet (column 42703 missing), rooms follow the restaurant's
- * switch, so the site keeps working while the migration waits.
+ * The settings row. On a database without the newer columns yet (42703), it reads what is there: rooms follow the
+ * restaurant's switch and there is no venue location, so the site keeps working while a migration waits.
  */
 export async function readSettings(client: SettingsReader): Promise<Settings> {
-  const first = await client.from("settings").select(settingsColumns).single();
-  let row = first.data as unknown as Omit<Settings, "accepting_room_orders"> & { accepting_room_orders?: boolean };
-  if (first.error?.code === "42703") {
-    const older = await client.from("settings").select(settingsColumnsBeforeRoomPause).single();
-    if (older.error || !older.data) fail("the restaurant settings", older.error);
-    row = older.data as unknown as typeof row;
-  } else if (first.error || !first.data) fail("the restaurant settings", first.error);
+  type Row = Omit<Settings, "accepting_room_orders" | "venue_lat" | "venue_lng" | "venue_radius_m"> &
+    Partial<Pick<Settings, "accepting_room_orders" | "venue_lat" | "venue_lng" | "venue_radius_m">>;
+  let row: Row | null = null;
+  let lastError: { code?: string; message: string } | null = null;
+  for (const columns of [settingsColumns, settingsColumnsBeforeVenue, settingsColumnsBeforeRoomPause]) {
+    const read = await client.from("settings").select(columns).single();
+    if (!read.error && read.data) {
+      row = read.data as unknown as Row;
+      break;
+    }
+    lastError = read.error;
+    if (read.error?.code !== "42703") break;
+  }
+  if (!row) fail("the restaurant settings", lastError);
   return {
     ...row,
     accepting_room_orders: row.accepting_room_orders ?? row.accepting_orders,
     tax_percent: Number(row.tax_percent),
-    room_tax_percent: Number(row.room_tax_percent)
+    room_tax_percent: Number(row.room_tax_percent),
+    venue_lat: row.venue_lat ?? null,
+    venue_lng: row.venue_lng ?? null,
+    venue_radius_m: row.venue_radius_m ?? 50
   };
 }
 
@@ -172,6 +191,12 @@ export async function checkOrderToken(id: string, token: string): Promise<boolea
   if (!/^[0-9a-f-]{36}$/.test(id) || !/^[0-9a-f]{32}$/.test(token)) return false;
   const { data } = await serviceClient().from("order_access").select("token").eq("order_id", id).maybeSingle();
   return typeof data?.token === "string" && safeEqual(data.token, token);
+}
+
+/** The stars a guest already gave this order, or null. Call only after the order's token was checked. */
+export async function getOrderRating(orderId: string): Promise<number | null> {
+  const { data } = await serviceClient().from("order_feedback").select("rating").eq("order_id", orderId).maybeSingle();
+  return typeof data?.rating === "number" ? data.rating : null;
 }
 
 const tokenShape = /^[0-9a-f]{32}$/;

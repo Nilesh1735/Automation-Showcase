@@ -11,6 +11,7 @@ import {
   QrCode,
   ReceiptText,
   Settings,
+  Star,
   UserRound,
   Users,
   UtensilsCrossed
@@ -73,6 +74,12 @@ const links = [
     href: "/admin/guests",
     label: "Guests",
     icon: Megaphone,
+    roles: ["owner", "manager"]
+  },
+  {
+    href: "/admin/feedback",
+    label: "Feedback",
+    icon: Star,
     roles: ["owner", "manager"]
   },
   { href: "/admin/team", label: "Team", icon: Users, roles: ["owner"] },

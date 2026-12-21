@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { billUrl } from "@/lib/bill";
 import { textOn } from "@/lib/core";
-import { getOrderForDiner, getSettings } from "@/lib/data";
+import { getOrderForDiner, getOrderRating, getSettings } from "@/lib/data";
 import { isDemo } from "@/lib/env";
 import { upiPanel } from "@/lib/upi";
 import { OrderStatusView } from "./OrderStatusView";
@@ -20,7 +20,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/o/
   const tableCode = typeof query.t === "string" && /^[0-9a-f]{24}$/.test(query.t) ? query.t : "";
   const [order, settings] = await Promise.all([getOrderForDiner(id, token), getSettings()]);
   if (!order) notFound();
-  const upi = await upiPanel(order, settings);
+  const [upi, rating] = await Promise.all([upiPanel(order, settings), getOrderRating(order.id)]);
   const style = { "--accent": settings.brand_color, "--on-accent": textOn(settings.brand_color) } as CSSProperties;
   return (
     <div style={style}>
@@ -33,6 +33,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/o/
         upi={upi}
         billUrl={billUrl(order.id, token)}
         reviewUrl={settings.review_url}
+        rating={rating}
         demo={isDemo()}
       />
     </div>

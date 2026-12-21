@@ -13,7 +13,6 @@ import {
   Share2,
   ShoppingBag,
   Smartphone,
-  Star,
   UtensilsCrossed
 } from "lucide-react";
 import Link from "next/link";
@@ -42,6 +41,7 @@ import {
 } from "@/lib/payments";
 import type { UpiPanel } from "@/lib/upi";
 import { markUpiSentAction } from "./actions";
+import { Feedback } from "./Feedback";
 
 const stepsFor = (pickup: boolean, room: boolean): { status: OrderStatus; label: string; icon: typeof Check }[] => [
   { status: "placed", label: "Received", icon: Check },
@@ -80,6 +80,7 @@ export function OrderStatusView({
   upi,
   billUrl,
   reviewUrl,
+  rating,
   demo
 }: {
   order: Order;
@@ -93,6 +94,8 @@ export function OrderStatusView({
   billUrl: string;
   /** Where guests rate the venue, offered once the order is complete. Empty hides it. */
   reviewUrl: string;
+  /** The stars the guest already gave this order, if any. */
+  rating: number | null;
   /** The showcase: the UPI panel asks guests not to send money. */
   demo: boolean;
 }) {
@@ -200,19 +203,7 @@ export function OrderStatusView({
             <ReceiptText className="size-4" aria-hidden />
             View bill
           </Link>
-          {reviewUrl && (
-            <div className="mt-5 border-t border-line pt-5">
-              <h3 className="font-semibold">How was everything?</h3>
-              <p className="mt-1 flex justify-center gap-1 text-amber-500" aria-hidden>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <Star key={n} className="size-6 fill-current" />
-                ))}
-              </p>
-              <a href={reviewUrl} target="_blank" rel="noopener noreferrer" className="btn btn-ghost mt-3 w-full">
-                Rate us on Google
-              </a>
-            </div>
-          )}
+          <Feedback orderId={order.id} token={token} reviewUrl={reviewUrl} given={rating} />
         </section>
       ) : (
         <section className="card mt-6 p-5">

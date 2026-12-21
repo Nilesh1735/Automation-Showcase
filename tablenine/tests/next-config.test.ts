@@ -25,7 +25,7 @@ describe("security headers", () => {
       "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "X-Content-Type-Options": "nosniff",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)"
     });
   });
 
