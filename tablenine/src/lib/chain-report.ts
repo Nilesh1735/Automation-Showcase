@@ -116,7 +116,7 @@ export const outletSummarySchema = rawSummarySchema.extend({
 });
 
 export type OutletResult =
-  | { ok: true; url: string | null; summary: OutletSummary }
+  | { ok: true; url: string | null; summary: OutletSummary; sample?: boolean }
   | { ok: false; url: string; name: string; error: string };
 
 type Mode = { count: number; total: number };
@@ -168,4 +168,43 @@ export function chainTotals(summaries: OutletSummary[]) {
       .slice(0, 5),
     rating: { count: ratings, average: ratings > 0 ? Math.round((stars / ratings) * 10) / 10 : null }
   };
+}
+
+/** The two sample outlets shown beside a single outlet on the showcase: its own numbers, scaled down and up. */
+const sampleShapes = [
+  { outlet: "Outlet 2 (sample)", scale: 0.7, stars: -0.3 },
+  { outlet: "Outlet 3 (sample)", scale: 1.25, stars: 0.2 }
+] as const;
+
+/**
+ * Sample outlets made from one outlet's own numbers, so the chain view can be shown with a single outlet. Nothing is
+ * made up: every count and amount is this outlet's, scaled, and a period with no orders stays empty.
+ */
+export function sampleOutlets(own: OutletSummary): OutletSummary[] {
+  return sampleShapes.map(({ outlet, scale, stars }) => {
+    const times = (value: number) => Math.round(value * scale);
+    const scaled = (mode: Mode) => ({ count: times(mode.count), total: times(mode.total) });
+    const average =
+      own.rating.average === null ? null : Math.min(5, Math.max(1, Math.round((own.rating.average + stars) * 10) / 10));
+    return {
+      ...own,
+      outlet,
+      bills: { count: times(own.bills.count), voided: times(own.bills.voided), total: times(own.bills.total) },
+      paidVia: Object.fromEntries(Object.entries(own.paidVia).map(([via, mode]) => [via, scaled(mode)])),
+      orders: { count: times(own.orders.count), cancelled: times(own.orders.cancelled) },
+      kitchen: {
+        placed: times(own.kitchen.placed),
+        preparing: times(own.kitchen.preparing),
+        ready: times(own.kitchen.ready)
+      },
+      unpaid: scaled(own.unpaid),
+      topDishes: own.topDishes.map((dish) => ({ name: dish.name, quantity: times(dish.quantity) })),
+      lowStock: [],
+      lowStockCount: 0,
+      rating: {
+        count: times(own.rating.count),
+        average: average === null || times(own.rating.count) === 0 ? null : average
+      }
+    };
+  });
 }

@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { Suspense } from "react";
+import { ChainSkeleton, ChainView } from "@/components/ChainView";
 import { Logo } from "@/components/Logo";
+import { chainResults, chainSamplesOn } from "@/lib/chain";
+import { type ChainPeriod, chainPeriodFrom } from "@/lib/chain-report";
 import { choiceLines, columnNames, formatPaise, type OrderStatus, placeName } from "@/lib/core";
 import { type DiningTable, getMenu, type Order, orderColumns } from "@/lib/data";
 import { staffViewPublic } from "@/lib/env";
@@ -17,7 +21,8 @@ export const metadata: Metadata = { title: "Staff view" };
 const tabs = [
   ["orders", "Orders"],
   ["menu", "Menu"],
-  ["tables", "Tables"]
+  ["tables", "Tables"],
+  ["outlets", "Outlets"]
 ] as const;
 type Tab = (typeof tabs)[number][0];
 
@@ -30,8 +35,10 @@ const boardColumns: OrderStatus[] = ["placed", "preparing", "ready", "served"];
 export default async function StaffView({ searchParams }: PageProps<"/staff-view">) {
   await connection();
   if (!staffViewPublic()) notFound();
-  const { tab: requested } = await searchParams;
-  const tab: Tab = tabs.some(([id]) => id === requested) ? (requested as Tab) : "orders";
+  const { tab: requested, days } = await searchParams;
+  // The Outlets tab shows sample outlets beside this one, never a real chain's numbers.
+  const shown = tabs.filter(([id]) => id !== "outlets" || chainSamplesOn());
+  const tab: Tab = shown.some(([id]) => id === requested) ? (requested as Tab) : "orders";
 
   return (
     <div className="min-h-dvh bg-soft">
@@ -54,8 +61,8 @@ export default async function StaffView({ searchParams }: PageProps<"/staff-view
             What the staff of a restaurant or cafe see, read-only. Staff sign in to move orders along and change the
             menu.
           </p>
-          <nav aria-label="Staff view" className="flex gap-1">
-            {tabs.map(([id, label]) => (
+          <nav aria-label="Staff view" className="flex flex-wrap gap-1">
+            {shown.map(([id, label]) => (
               <Link
                 key={id}
                 href={`/staff-view?tab=${id}`}
@@ -74,6 +81,22 @@ export default async function StaffView({ searchParams }: PageProps<"/staff-view
         {tab === "orders" && <OrdersBoard />}
         {tab === "menu" && <MenuList />}
         {tab === "tables" && <TableCodes />}
+        {tab === "outlets" && (
+          <section aria-labelledby="outlets" className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <h1 id="outlets" className="text-2xl font-semibold tracking-tight text-ink">
+                Outlets
+              </h1>
+              <p className="text-sm text-muted">
+                What an owner with several outlets sees after signing in: every outlet's takings, orders and ratings in
+                one place.
+              </p>
+            </div>
+            <Suspense fallback={<ChainSkeleton />}>
+              <Outlets days={chainPeriodFrom(days)} />
+            </Suspense>
+          </section>
+        )}
       </main>
     </div>
   );
@@ -88,6 +111,10 @@ function guestInitial(name: string) {
 
 function payment(order: Order) {
   return staffPaymentText(order).text;
+}
+
+async function Outlets({ days }: { days: ChainPeriod }) {
+  return <ChainView days={days} results={await chainResults(days)} base="/staff-view?tab=outlets" />;
 }
 
 async function OrdersBoard() {
