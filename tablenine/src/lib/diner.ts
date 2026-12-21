@@ -20,7 +20,7 @@ import { createRazorpayOrder, verifyCheckoutSignature } from "@/lib/razorpay";
 import { stayFromProof, stayIsOpen } from "@/lib/stays";
 import { serviceClient } from "@/lib/supabase/server";
 import { turnstileRefusal } from "@/lib/turnstile";
-import { counterSpotRefusal, type GuestSpot } from "@/lib/venue";
+import { counterSpotRefusal, type GuestSpot, spotCheckLog, venueCheckOn } from "@/lib/venue";
 import { sendWhatsAppCode } from "@/lib/whatsapp";
 
 /** What the diner side may do, each step checked on the server. Used by the server actions in app/t/[code]. */
@@ -320,6 +320,8 @@ export async function placeOrder(input: PlaceOrderInput, turnstileToken?: string
     );
   const refusal = paymentRefusal(input.payment, settings, table.room);
   if (refusal) return refused(refusal);
+  if (input.payment === "counter" && venueCheckOn(settings))
+    console.info(`TableNine: ${spotCheckLog(settings, input.location)}`);
   const away = input.payment === "counter" ? counterSpotRefusal(settings, input.location, canPayNow(settings)) : null;
   if (away) return refused(away);
   if (stay && !(await stayIsOpen(stay, table.id)))
@@ -617,6 +619,7 @@ export async function switchToCounter(
   if (!order.room) {
     const settings = await getSettings().catch(() => null);
     if (!settings) return { ok: false, error: "That didn't go through. Please try again, or tell the staff." };
+    if (venueCheckOn(settings)) console.info(`TableNine: ${spotCheckLog(settings, location)} (switching to counter)`);
     const away = counterSpotRefusal(settings, location, false);
     if (away) return { ok: false, error: `${away} Or try paying again.` };
   }

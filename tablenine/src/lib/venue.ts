@@ -133,6 +133,23 @@ export function checkSpot(settings: VenueSettings, spot: GuestSpot | null | unde
   return distanceMeters(venue, spot) <= venueRadius(settings.venue_radius_m) + allowance ? "inside" : "too-far";
 }
 
+/**
+ * One line for the server log about a pay-at-counter check: the result, how far outside the area or distance the
+ * reading was, and how sure the phone was. No coordinates, so the log never holds where a guest is.
+ */
+export function spotCheckLog(settings: VenueSettings, spot: GuestSpot | null | undefined) {
+  const result = checkSpot(settings, spot);
+  if (!spot || result === "no-location") return `pay at counter location check: ${result}`;
+  const areas = parseVenueAreas(settings.venue_areas);
+  const venue = venuePoint(settings);
+  const outside = areas
+    ? distanceToAreas(areas, spot)
+    : venue
+      ? Math.max(0, distanceMeters(venue, spot) - venueRadius(settings.venue_radius_m))
+      : 0;
+  return `pay at counter location check: ${result}, ${Math.round(outside)} m outside ${areas ? "the drawn areas" : "the distance"}, phone accuracy ${Math.round(spot.accuracy)} m`;
+}
+
 /** What the guest reads when paying at the counter is refused, or null when they may. */
 export function counterSpotRefusal(
   settings: VenueSettings,
