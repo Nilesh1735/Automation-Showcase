@@ -10,6 +10,7 @@ import {
   maxAccuracyAllowance,
   parseVenueArea,
   parseVenueAreas,
+  spotCheckLog,
   venueCheckOn,
   venuePoint,
   venueRadius
@@ -180,5 +181,25 @@ describe("several drawn areas", () => {
   it("refuses a guest outside all of them", () => {
     expect(checkSpot(settings, { lat: 25.4622, lng: 81.8313, accuracy: 10 })).toBe("too-far");
     expect(distanceToAreas([cafyara, second], { lat: 25.468975, lng: 81.82705 })).toBe(0);
+  });
+});
+
+describe("spotCheckLog", () => {
+  const area: AreaCorner[] = [
+    [25.469025, 81.827],
+    [25.469025, 81.8271],
+    [25.468925, 81.8271],
+    [25.468925, 81.827]
+  ];
+  const settings = { venue_lat: null, venue_lng: null, venue_radius_m: 50, venue_areas: [area] };
+
+  it("says how far outside and how sure the phone was, without coordinates", () => {
+    const line = spotCheckLog(settings, { lat: 25.469025 + 20 / 111_195, lng: 81.82705, accuracy: 8.4 });
+    expect(line).toBe("pay at counter location check: too-far, 20 m outside the drawn areas, phone accuracy 8 m");
+    expect(line).not.toMatch(/25\.4|81\.8/);
+    expect(spotCheckLog(settings, { lat: 25.468975, lng: 81.82705, accuracy: 5 })).toMatch(
+      /^pay at counter location check: inside, 0 m/
+    );
+    expect(spotCheckLog(settings, null)).toBe("pay at counter location check: no-location");
   });
 });
