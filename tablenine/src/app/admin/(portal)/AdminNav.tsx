@@ -12,6 +12,7 @@ import {
   ReceiptText,
   Settings,
   Star,
+  Store,
   UserRound,
   Users,
   UtensilsCrossed
@@ -27,6 +28,13 @@ const links = [
     label: "Dashboard",
     icon: LayoutDashboard,
     roles: ["owner", "manager"]
+  },
+  {
+    href: "/admin/chain",
+    label: "Outlets",
+    icon: Store,
+    roles: ["owner"],
+    chainOnly: true
   },
   {
     href: "/admin/orders",
@@ -97,13 +105,14 @@ const links = [
   }
 ] as const;
 
-export function AdminNav({ name, role }: { name: string; role: StaffRole }) {
+/** `chain`: the owner's chain view is set up on this outlet (src/lib/chain.ts). */
+export function AdminNav({ name, role, chain = false }: { name: string; role: StaffRole; chain?: boolean }) {
   const path = usePathname();
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3">
       <nav aria-label="Staff portal" className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1">
         {links
-          .filter((link) => (link.roles as readonly StaffRole[]).includes(role))
+          .filter((link) => (link.roles as readonly StaffRole[]).includes(role) && (chain || !("chainOnly" in link)))
           .map(({ href, label, icon: Icon }) => {
             const current = path === href || path.startsWith(`${href}/`);
             return (

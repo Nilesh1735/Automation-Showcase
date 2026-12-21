@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Logo } from "@/components/Logo";
+import { chainViewOn } from "@/lib/chain";
 import { requireStaff } from "@/lib/staff";
 import { AdminNav } from "./AdminNav";
 
@@ -22,5 +23,5 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
 async function StaffNav() {
   const staff = await requireStaff();
-  return <AdminNav name={staff.name} role={staff.role} />;
+  return <AdminNav name={staff.name} role={staff.role} chain={staff.role === "owner" && chainViewOn()} />;
 }

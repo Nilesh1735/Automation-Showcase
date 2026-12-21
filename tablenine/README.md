@@ -75,6 +75,16 @@ For hotels and restaurants that take their own bills. Apply `supabase/migrations
 - Owners and managers start on the Dashboard after signing in: today's takings, bills, orders and average bill; what is waiting in the kitchen, unpaid bills and rooms occupied; takings by payment mode; today's best sellers; stock running low; and the last 7 days.
 - Front desk and kitchen staff start on the orders board and can't open the Dashboard.
 
+### Outlets (chains)
+
+Each outlet is its own copy of TableNine with its own database, menu and staff. For an owner with several outlets, the Outlets page (`/admin/chain`, owners only) shows them together: takings, bills, orders and average bill for today, 7 or 30 days, each outlet side by side with whether it is taking orders, what is in its kitchen and unpaid now and its guest rating, the payment split and best sellers across outlets, and stock running low at each.
+
+1. Set the same `CHAIN_SECRET` (a long random string, 32+ characters) on every outlet of the chain.
+2. On the outlet where the owner signs in, set `CHAIN_OUTLETS` to the other outlets: `[{"name":"Indiranagar","url":"https://indiranagar.example.com"}]`. Optionally set `OUTLET_NAME` on each outlet.
+3. Apply `supabase/migrations/20261221000020_chain_summary.sql` on every outlet's database.
+
+Each outlet answers `GET /api/chain/summary?days=1|7|30` only with `Authorization: Bearer <CHAIN_SECRET>` (otherwise 404), with sums only: no guest names or numbers. An outlet that doesn't answer is named on the page and left out of the totals.
+
 ### Roles
 
 - **Owner** and **Manager**: everything, including the menu, settings, stock and discounts.
