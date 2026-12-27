@@ -1,9 +1,10 @@
 import "server-only";
 import { facebookAccount, instagramAccount, whatsappAccount } from "@/lib/connections";
+import { randomToken } from "@/lib/crypto";
 import { type Channel, replyWindow } from "@/lib/domain";
 import { flowFirstScreen } from "@/lib/flows";
-import { explainGraphError } from "@/lib/meta/graph";
-import { type ReplyMode, type Recipient, sendFacebookMessage, sendInstagramMessage } from "@/lib/meta/social";
+import { explainGraphError, type SendTrouble, sendTrouble } from "@/lib/meta/graph";
+import { type Recipient, type ReplyMode, sendFacebookMessage, sendInstagramMessage } from "@/lib/meta/social";
 import {
   flowMessage,
   mediaMessage,
@@ -13,14 +14,29 @@ import {
   textMessage,
   uploadMedia
 } from "@/lib/meta/whatsapp";
+import { logProblem } from "@/lib/problem";
 import { heldLimitText, readMedia } from "@/lib/storage";
 import { serviceClient } from "@/lib/supabase/server";
 import { fillTemplateText, type TemplateComponent, templateShape } from "@/lib/templates";
-import { randomToken } from "@/lib/crypto";
 
-export type SendResult = { ok: true; id: string } | { ok: false; error: string };
+export type SendResult =
+  | { ok: true; id: string }
+  | {
+      ok: false;
+      error: string;
+      /** Set when the next message would fail the same way (Meta down, a limit, the account, the template). */
+      trouble?: SendTrouble;
+      /** Meta didn't answer in time, so the message may have gone out. */
+      maybeSent?: boolean;
+    };
 type Sender = "team" | "auto" | "campaign";
-type SendOptions = { sender: Sender; note?: string; sentBy?: string | null };
+type SendOptions = {
+  sender: Sender;
+  note?: string;
+  sentBy?: string | null;
+  /** The caller tries again later, so a failure that isn't about this person leaves no "Not sent" in the chat. */
+  retryLater?: boolean;
+};
 
 type ConversationRow = {
   id: string;
@@ -86,7 +102,7 @@ export async function recordOutgoing(
     media: message.media ?? null,
     created_at: at
   });
-  if (error) console.error(`SyncNine: a sent message couldn't be saved (${error.message}).`);
+  if (error) logProblem("a sent message couldn't be saved", { error: error.message });
   const preview = message.body || (message.media ? "File" : message.kind);
   await db.rpc("bump_conversation", {
     p_conversation: conversationId,
@@ -99,15 +115,18 @@ export async function recordOutgoing(
 async function finish(
   conversationId: string,
   result: { ok: true; data: { id: string } } | { ok: false; error: Parameters<typeof explainGraphError>[0] },
-  message: Parameters<typeof recordOutgoing>[1]
+  message: Parameters<typeof recordOutgoing>[1],
+  retryLater = false
 ): Promise<SendResult> {
   if (result.ok) {
     await recordOutgoing(conversationId, { ...message, metaId: result.data.id || null });
     return { ok: true, id: result.data.id };
   }
   const reason = explainGraphError(result.error);
-  await recordOutgoing(conversationId, { ...message, failed: reason });
-  return { ok: false, error: reason };
+  const trouble = sendTrouble(result.error) ?? undefined;
+  const maybeSent = Boolean(result.error.timedOut);
+  if (!(retryLater && trouble && !maybeSent)) await recordOutgoing(conversationId, { ...message, failed: reason });
+  return { ok: false, error: reason, trouble, maybeSent };
 }
 
 const optedOutError = "This customer replied STOP. They get no more messages until they reply START.";
@@ -156,7 +175,9 @@ export async function sendWhatsAppTemplate(
   parameters: TemplateParameters,
   options: SendOptions & { name?: string; optInOnly: boolean }
 ): Promise<SendResult & { conversationId?: string }> {
-  if (template.status !== "APPROVED") return { ok: false, error: `Template ${template.name} isn't approved yet.` };
+  if (template.status !== "APPROVED") {
+    return { ok: false, error: `Template ${template.name} isn't approved yet.`, trouble: "template" };
+  }
   const shape = templateShape(template.components);
   if (parameters.body.length < shape.bodyVariables || parameters.body.some((value) => !value.trim())) {
     return { ok: false, error: `Template ${template.name} needs ${shape.bodyVariables} values.` };
@@ -164,18 +185,27 @@ export async function sendWhatsAppTemplate(
   if (shape.needsMedia && !parameters.header)
     return { ok: false, error: `Template ${template.name} needs a header file.` };
   const { conversationId } = await ensureConversation("whatsapp", phone, options.name ?? "");
-  const { data: contact } = await serviceClient()
+  const { data: contact, error: contactError } = await serviceClient()
     .from("contacts")
     .select("opted_out, opted_in")
     .eq("channel", "whatsapp")
     .eq("external_id", phone)
     .maybeSingle();
+  // Without an answer nobody knows if they replied STOP, so nothing goes out.
+  if (contactError) throw new Error(`Couldn't check the opt-out (${contactError.message}).`);
   if (contact?.opted_out) return { ok: false, error: optedOutError, conversationId };
   if (options.optInOnly && !contact?.opted_in) {
     return { ok: false, error: "Templates go only to people who opted in (see API setup).", conversationId };
   }
   const account = await whatsappAccount();
-  if (!account) return { ok: false, error: "WhatsApp isn't connected. Set it up in API setup.", conversationId };
+  if (!account) {
+    return {
+      ok: false,
+      error: "WhatsApp isn't connected. Set it up in API setup.",
+      trouble: "account",
+      conversationId
+    };
+  }
   const result = await sendMessage(
     account,
     templateMessage(phone, template.name, template.language, {
@@ -184,13 +214,18 @@ export async function sendWhatsAppTemplate(
     })
   );
   const body = fillTemplateText(shape.body, parameters.body);
-  const sent = await finish(conversationId, result, {
-    sender: options.sender,
-    kind: "template",
-    body,
-    note: options.note ?? `Template ${template.name}`,
-    sentBy: options.sentBy
-  });
+  const sent = await finish(
+    conversationId,
+    result,
+    {
+      sender: options.sender,
+      kind: "template",
+      body,
+      note: options.note ?? `Template ${template.name}`,
+      sentBy: options.sentBy
+    },
+    options.retryLater
+  );
   return { ...sent, conversationId };
 }
 

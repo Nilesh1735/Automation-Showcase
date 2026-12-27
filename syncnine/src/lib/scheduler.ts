@@ -1,10 +1,12 @@
 import "server-only";
+import { callsLeft } from "@/lib/call-budget";
+import { maxTries, nextHold, noHold } from "@/lib/campaign-hold";
 import { renewInstagramToken } from "@/lib/connect";
 import { campaignBatchSize } from "@/lib/env";
-import { callsLeft } from "@/lib/call-budget";
 import { addLog } from "@/lib/logs";
-import { sendWhatsAppTemplate, type TemplateRow } from "@/lib/outbound";
-import { type PostRow, publishPost } from "@/lib/publishing";
+import { type SendResult, sendWhatsAppTemplate, type TemplateRow } from "@/lib/outbound";
+import { logProblem } from "@/lib/problem";
+import { type PostRow, publishColumns, publishPost } from "@/lib/publishing";
 import { signedMediaUrl } from "@/lib/storage";
 import { checkLicence, sendingPaused } from "@/lib/subscription";
 import { serviceClient } from "@/lib/supabase/server";
@@ -16,6 +18,8 @@ type CampaignRow = {
   status: string;
   variables: Record<string, { column?: string; text?: string }>;
   header_media_path: string;
+  holds: number;
+  held_since: string | null;
   templates: TemplateRow | null;
 };
 
@@ -45,24 +49,34 @@ export async function runCampaigns(now = new Date()) {
   await db.from("campaigns").update({ status: "sending" }).eq("status", "scheduled").lte("send_at", now.toISOString());
   const { data: campaigns } = await db
     .from("campaigns")
-    .select("id, name, status, variables, header_media_path, templates(id, name, language, status, components)")
+    .select(
+      "id, name, status, variables, header_media_path, holds, held_since, templates(id, name, language, status, components)"
+    )
     .eq("status", "sending")
+    .or(`hold_until.is.null,hold_until.lte.${now.toISOString()}`)
     .order("send_at")
     .limit(5);
-  const { data: settings } = await db.from("settings").select("opt_in_only").maybeSingle();
+  if (!campaigns?.length) return 0;
+  const { data: settings, error: settingsError } = await db.from("settings").select("opt_in_only").maybeSingle();
+  // Without the settings nobody knows whether people must have opted in, so this run sends nothing.
+  if (settingsError) return 0;
   let budget = campaignBatchSize();
   let tried = 0;
-  for (const campaign of (campaigns ?? []) as unknown as CampaignRow[]) {
+  for (const campaign of campaigns as unknown as CampaignRow[]) {
     if (budget <= 0) break;
     const template = campaign.templates;
-    const { data: recipients } = await db
+    let { holds, held_since: heldSince } = campaign;
+    const { data: recipients, error: listError } = await db
       .from("campaign_recipients")
-      .select("id, phone, name, values")
+      .select("id, phone, name, values, tries")
       .eq("campaign_id", campaign.id)
       .eq("status", "pending")
+      .order("tries")
       .order("id")
       .limit(budget);
-    if (!recipients || recipients.length === 0 || !template) {
+    // An unanswered query isn't an empty list: the campaign stays as it is for the next run.
+    if (listError) return tried;
+    if (recipients.length === 0 || !template) {
       await db.from("campaigns").update({ status: "done", finished_at: now.toISOString() }).eq("id", campaign.id);
       await addLog(
         "campaign",
@@ -98,20 +112,60 @@ export async function runCampaigns(now = new Date()) {
         name: recipient.name ?? "",
         values: (recipient.values ?? {}) as Record<string, string>
       });
-      const result = await sendWhatsAppTemplate(
-        recipient.phone,
-        template,
-        {
-          body: values,
-          header: headerLink ? { type: headerType, link: headerLink } : undefined
-        },
-        {
-          sender: "campaign",
-          note: `Campaign ${campaign.name}`,
-          name: recipient.name ?? "",
-          optInOnly: Boolean(settings?.opt_in_only)
+      let result: SendResult;
+      try {
+        result = await sendWhatsAppTemplate(
+          recipient.phone,
+          template,
+          {
+            body: values,
+            header: headerLink ? { type: headerType, link: headerLink } : undefined
+          },
+          {
+            sender: "campaign",
+            note: `Campaign ${campaign.name}`,
+            name: recipient.name ?? "",
+            optInOnly: Boolean(settings?.opt_in_only),
+            retryLater: true
+          }
+        );
+      } catch {
+        // Only the steps before sending can throw (opening the chat, checking for STOP), so nothing went out.
+        result = { ok: false, error: "The database didn't answer.", trouble: "meta" };
+      }
+      if (!result.ok && result.trouble) {
+        const tries = Number(recipient.tries ?? 0) + 1;
+        await db
+          .from("campaign_recipients")
+          .update(
+            result.maybeSent
+              ? { status: "failed", error: "Meta didn't answer in time, so this one may have arrived.", tries }
+              : tries >= maxTries
+                ? { status: "failed", error: result.error.slice(0, 500), tries }
+                : { status: "pending", sent_at: null, tries }
+          )
+          .eq("id", recipient.id);
+        const hold = nextHold({ holds, held_since: heldSince }, result.trouble, result.error, now);
+        // Only while it's still sending: someone may have pressed Stop in the meantime.
+        await db.from("campaigns").update(hold).eq("id", campaign.id).eq("status", "sending");
+        if (holds === 0 || hold.status === "paused") {
+          await addLog(
+            "campaign",
+            hold.status === "paused"
+              ? `Campaign ${campaign.name} is paused after a day of trying: ${result.error}`
+              : `Campaign ${campaign.name} is on hold and tries again by itself: ${result.error}`,
+            { channel: "whatsapp", level: "error" }
+          );
         }
-      );
+        // Every campaign uses the same number, so the others wait for the next run too.
+        return tried;
+      }
+      if (result.ok && holds > 0) {
+        await db.from("campaigns").update(noHold).eq("id", campaign.id);
+        await addLog("campaign", `Campaign ${campaign.name} is sending again.`, { channel: "whatsapp" });
+        holds = 0;
+        heldSince = null;
+      }
       const skipped = !result.ok && /STOP|opted in/.test(result.error);
       await db
         .from("campaign_recipients")
@@ -131,7 +185,7 @@ export async function runPosts(now = new Date()) {
   const db = serviceClient();
   const { data: due } = await db
     .from("posts")
-    .select("id, channel, kind, caption, media, status, publish_at, repeat_weekly, container_id, attempts")
+    .select(publishColumns)
     // Due posts, and Instagram videos still processing (they have a container). A post another run is publishing
     // right now has no container yet, so it isn't picked up twice.
     .or(
@@ -169,10 +223,12 @@ export async function tidyUp(now = new Date()) {
 }
 
 export async function runScheduler(now = new Date()) {
+  // The health check (/api/health) reads this to tell when the scheduler has stopped.
+  await serviceClient().from("settings").update({ last_tick_at: now.toISOString() }).eq("id", true);
   try {
     await checkLicence(now);
   } catch (error) {
-    console.error(`SyncNine: the subscription check failed (${error instanceof Error ? error.message : error}).`);
+    logProblem("the subscription check failed", { error: error instanceof Error ? error.message : String(error) });
   }
   // While paused, campaigns and posts wait as they are (nothing is marked failed) and go out once it's paid.
   if (now.getUTCMinutes() === 0) {

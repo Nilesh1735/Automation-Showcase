@@ -2,7 +2,8 @@ import Link from "next/link";
 import { commentReplyAction, deleteCommentAction, hideCommentAction, privateReplyAction } from "@/app/actions/comments";
 import { ActionForm } from "@/components/ActionForm";
 import { LiveRefresh } from "@/components/LiveRefresh";
-import { Empty, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { Empty, MoreLink, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { listSteps } from "@/lib/answers";
 import { facebookAccount, instagramAccount } from "@/lib/connections";
 import { httpsLink } from "@/lib/links";
 import { explainGraphError } from "@/lib/meta/graph";
@@ -54,13 +55,14 @@ export async function CommentsPage({
   const path = `/${channel}/comments`;
   const now = new Date();
   const name = channel === "facebook" ? "Facebook" : "Instagram";
+  const steps = listSteps(param(query.more), 10);
   const { data: recent } = await supabase
     .from("comments")
     .select("meta_id, post_meta_id, author_name, body, created_at, hidden, private_replied")
     .eq("channel", channel)
     .eq("from_business", false)
     .order("created_at", { ascending: false })
-    .limit(15);
+    .limit(steps * 15);
   const { data: localRows } = data?.chosen
     ? await supabase.from("comments").select("meta_id, private_replied").eq("post_meta_id", data.chosen.id)
     : { data: [] };
@@ -106,6 +108,13 @@ export async function CommentsPage({
               </li>
             ))}
           </ol>
+          {(recent ?? []).length >= steps * 15 && steps < 10 && (
+            <MoreLink
+              href={`${path}?${new URLSearchParams({ ...(param(query.post) ? { post: param(query.post) } : {}), more: String(steps + 1) })}`}
+            >
+              Show older comments
+            </MoreLink>
+          )}
         </section>
       )}
       <div className="anc-inbox">

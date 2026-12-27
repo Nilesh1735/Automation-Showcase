@@ -1,8 +1,9 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { done, failed, type FormState, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
 import { normalizePhone } from "@/lib/domain";
+import { done, type FormState, failed, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
+import { captureLead } from "@/lib/lead-capture";
 import {
   ensureConversation,
   loadConversation,
@@ -89,9 +90,9 @@ export async function chatFlowAction(_: FormState, form: FormData): Promise<Form
 
 const statuses = new Set(["open", "pending", "resolved"]);
 
-/** Status, who handles the chat, and the lead mark. Agents may change these (the database allows only these columns). */
+/** Status, who handles the chat, and the Lead tick, which adds them to Leads. Agents may do all three. */
 export async function updateChatAction(_: FormState, form: FormData): Promise<FormState> {
-  await requireStaff();
+  const staff = await requireStaff();
   const id = form.get("conversation");
   if (!isUuid(id)) return failed("That chat wasn't found.");
   const status = field(form, "status", 20);
@@ -105,12 +106,11 @@ export async function updateChatAction(_: FormState, form: FormData): Promise<Fo
     .eq("id", id);
   if (error) return failed();
   const contact = field(form, "contact", 40);
-  if (isUuid(contact)) {
-    const { error: leadError } = await supabase
-      .from("contacts")
-      .update({ is_lead: form.get("lead") === "on" })
-      .eq("id", contact);
-    if (leadError) return failed();
+  if (isUuid(contact) && form.get("lead") === "on") {
+    const lead = await captureLead({ source: "chat", contactId: contact, actor: staff.userId });
+    if (!lead) return failed("The chat was saved, but the lead wasn't. Please try again.");
+    refresh();
+    return done("Saved, and added to Leads.");
   }
   refresh();
   return done("Saved.");

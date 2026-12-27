@@ -1,8 +1,9 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { noHold } from "@/lib/campaign-hold";
 import { normalizePhone, zonedTimeToUtc } from "@/lib/domain";
-import { done, failed, type FormState, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
+import { done, type FormState, failed, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
 import { getSettings } from "@/lib/settings";
 import { staffWithRole } from "@/lib/staff";
@@ -130,11 +131,57 @@ export async function cancelCampaignAction(_: FormState, form: FormData): Promis
     .from("campaigns")
     .update({ status: "cancelled", finished_at: new Date().toISOString() })
     .eq("id", id)
-    .in("status", ["scheduled", "sending"])
+    .in("status", ["scheduled", "sending", "paused"])
     .select("name");
   if (error) return failed();
   if (!data?.length) return failed("It has already finished.");
   await addLog("campaign", `Campaign ${data[0]?.name ?? ""} was stopped.`, { channel: "whatsapp" });
   refresh();
   return done("Stopped. Messages already sent can't be called back.");
+}
+
+/** Tries a campaign that's on hold or paused again, now. */
+export async function resumeCampaignAction(_: FormState, form: FormData): Promise<FormState> {
+  if (!(await staffWithRole("admin"))) return failed(adminsOnly);
+  const id = form.get("campaign");
+  if (!isUuid(id)) return failed("That campaign wasn't found.");
+  const { data, error } = await serviceClient()
+    .from("campaigns")
+    .update({ status: "sending", ...noHold })
+    .eq("id", id)
+    .in("status", ["sending", "paused"])
+    .select("name");
+  if (error) return failed();
+  if (!data?.length) return failed("It isn't on hold any more.");
+  await addLog("campaign", `Campaign ${data[0]?.name ?? ""} was continued.`, { channel: "whatsapp" });
+  refresh();
+  return done("Trying again within a minute.");
+}
+
+/** Sends a finished campaign once more to everyone it failed for. Opt-outs were skipped, not failed, so they stay out. */
+export async function resendFailedAction(_: FormState, form: FormData): Promise<FormState> {
+  if (!(await staffWithRole("admin"))) return failed(adminsOnly);
+  const id = form.get("campaign");
+  if (!isUuid(id)) return failed("That campaign wasn't found.");
+  const db = serviceClient();
+  const { data: campaign } = await db.from("campaigns").select("name, status").eq("id", id).maybeSingle();
+  if (campaign?.status !== "done") return failed("Wait until the campaign has finished.");
+  const { count, error } = await db
+    .from("campaign_recipients")
+    .update({ status: "pending", error: "", meta_id: null, sent_at: null, tries: 0 }, { count: "exact" })
+    .eq("campaign_id", id)
+    .eq("status", "failed");
+  if (error) return failed();
+  if (!count) return failed("Nobody is left to send it to.");
+  const { error: startError } = await db
+    .from("campaigns")
+    .update({ status: "sending", finished_at: null, ...noHold })
+    .eq("id", id)
+    .eq("status", "done");
+  if (startError) return failed();
+  await addLog("campaign", `Campaign ${campaign.name} is being sent again to ${count} people it failed for.`, {
+    channel: "whatsapp"
+  });
+  refresh();
+  return done(`Sending again to ${count} ${count === 1 ? "person" : "people"}. It starts within a minute.`);
 }

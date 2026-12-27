@@ -89,6 +89,18 @@ describe("the limiter's memory gate", () => {
     expect((await takeHits(db, "refresh", [check], minute)).ok).toBe(true);
     expect((await takeHits(db, "sign_in", [{ ...check, visitor: "v2" }], minute)).ok).toBe(true);
   });
+
+  it("gives back sign-ins that worked, so a team can sign in together from one place", async () => {
+    const db = client();
+    for (let index = 0; index < 8; index += 1) {
+      const pass = await takeHits(db, "sign_in", [check], minute + index);
+      expect(pass.ok).toBe(true);
+      if (pass.ok) await pass.release();
+    }
+    for (let index = 0; index < 2; index += 1) await takeHits(db, "sign_in", [check], minute + 20);
+    expect((await takeHits(db, "sign_in", [check], minute + 21)).ok).toBe(true);
+    expect((await takeHits(db, "sign_in", [check], minute + 22)).ok).toBe(false);
+  });
 });
 
 describe("webhook shape checks", () => {

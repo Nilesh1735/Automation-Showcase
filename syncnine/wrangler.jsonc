@@ -12,6 +12,14 @@
   "routes": [{ "pattern": "syncnine.automation.agentninestudio.com", "custom_domain": true }],
   // Every minute: due campaign messages, due posts, Instagram videos still processing; hourly tidy-up and token renewal.
   "triggers": { "crons": ["* * * * *"] },
+  // Errors go to Cloudflare's Workers Logs, and 1 in 20 requests is traced, to see where the time goes. Requests
+  // themselves aren't logged, and addresses lose what follows "?": both can hold names, numbers and keys.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false },
+    "traces": { "enabled": true, "head_sampling_rate": 0.05 }
+  },
   "vars": {
     // NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY go in .env.production before the build,
     // because Next.js writes them into the browser code then.

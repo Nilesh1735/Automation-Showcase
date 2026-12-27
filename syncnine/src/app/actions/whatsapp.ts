@@ -9,12 +9,12 @@ import {
   saveConnection,
   whatsappAccount
 } from "@/lib/connections";
-import { isValidHours, normalizePhone, type OpeningDay, weekDays } from "@/lib/domain";
-import { done, failed, type FormState, field, isUuid } from "@/lib/forms";
+import { isValidHours, normalizePhone, type OpeningDay, timeZones, weekDays } from "@/lib/domain";
+import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
 import { explainGraphError } from "@/lib/meta/graph";
 import { listTemplates, phoneNumberInfo, subscribeApp, subscribedApps } from "@/lib/meta/whatsapp";
-import { timeZones } from "@/lib/settings";
+import { getSettings } from "@/lib/settings";
 import { staffWithRole } from "@/lib/staff";
 import { serviceClient } from "@/lib/supabase/server";
 
@@ -215,7 +215,7 @@ export async function saveAwayAction(_: FormState, form: FormData): Promise<Form
   const on = form.get("away_on") === "on";
   const text = field(form, "away_text", 1000);
   const timeZone = field(form, "time_zone", 64);
-  if (!timeZones().includes(timeZone)) return failed("Choose a time zone.");
+  if (!timeZones((await getSettings()).time_zone).includes(timeZone)) return failed("Choose a time zone.");
   if (on && !text) return failed("Write the away message, or switch it off.");
   const hours: OpeningDay[] = weekDays.map((_, index) => ({
     open: form.get(`open_${index}`) === "on",

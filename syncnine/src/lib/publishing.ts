@@ -1,4 +1,5 @@
 import "server-only";
+import { collabNeedsPage } from "@/lib/collabs";
 import { facebookAccount, instagramAccount } from "@/lib/connections";
 import { addLog } from "@/lib/logs";
 import { explainGraphError, type GraphResult } from "@/lib/meta/graph";
@@ -38,7 +39,14 @@ export type PostRow = {
   repeat_weekly: boolean;
   container_id: string | null;
   attempts: number;
+  /** Instagram accounts invited to co-author it. */
+  collaborators: string[];
+  paid_partnership: boolean;
 };
+
+/** The columns a post needs to go out. */
+export const publishColumns =
+  "id, channel, kind, caption, media, status, publish_at, repeat_weekly, container_id, attempts, collaborators, paid_partnership";
 
 /** What stops a post going to a channel, or "" when nothing does. Pure, so it is unit tested. */
 export function postProblem(channel: "instagram" | "facebook", kind: PostKind, media: MediaItem[], caption: string) {
@@ -97,6 +105,10 @@ async function publishToFacebook(post: PostRow, links: Map<string, string>): Pro
 async function publishToInstagram(post: PostRow, links: Map<string, string>): Promise<Outcome> {
   const account = await instagramAccount();
   if (!account) return { state: "failed", error: "Instagram isn't connected." };
+  const collab = { collaborators: post.collaborators, paidPartnership: post.paid_partnership };
+  if ((post.collaborators.length > 0 || post.paid_partnership) && account.login !== "facebook") {
+    return { state: "failed", error: collabNeedsPage };
+  }
   let containerId = post.container_id;
   if (!containerId) {
     const urls = post.media.map((item) => links.get(item.path) ?? "");
@@ -113,13 +125,13 @@ async function publishToInstagram(post: PostRow, links: Map<string, string>): Pr
         if (!child.ok) return failed(child);
         children.push(child.data.id);
       }
-      input = { kind: "carousel", children, caption: post.caption };
+      input = { kind: "carousel", children, caption: post.caption, ...collab };
     } else if (post.kind === "story") {
       input = { kind: "story", url: urls[0] ?? "", isVideo: Boolean(post.media[0]?.mime.startsWith("video/")) };
     } else if (post.kind === "photo") {
-      input = { kind: "image", url: urls[0] ?? "", caption: post.caption };
+      input = { kind: "image", url: urls[0] ?? "", caption: post.caption, ...collab };
     } else {
-      input = { kind: "reel", url: urls[0] ?? "", caption: post.caption };
+      input = { kind: "reel", url: urls[0] ?? "", caption: post.caption, ...collab };
     }
     const container = await createInstagramContainer(account, input);
     if (!container.ok) return failed(container);
@@ -202,6 +214,8 @@ async function scheduleNextWeek(post: PostRow) {
     status: "scheduled",
     publish_at: next.toISOString(),
     repeat_weekly: true,
+    collaborators: post.collaborators,
+    paid_partnership: post.paid_partnership,
     created_by: original?.created_by ?? null
   });
 }

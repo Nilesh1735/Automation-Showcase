@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { LinkBusy } from "@/components/LinkBusy";
 
 /** Pieces every page shares: the title row, counts, status pills, notices and dates. */
 
@@ -44,6 +45,16 @@ export function Notice({ children, href, link }: { children: ReactNode; href?: s
         </Link>
       )}
     </div>
+  );
+}
+
+/** The next step of a list that starts with its newest rows. The page stays where it is. */
+export function MoreLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link className="anc-button anc-button-small anc-button-ghost anc-more" href={href} scroll={false}>
+      {children}
+      <LinkBusy />
+    </Link>
   );
 }
 

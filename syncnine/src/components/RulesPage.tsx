@@ -2,7 +2,8 @@ import Link from "next/link";
 import { deleteRuleAction, moveRuleAction, saveRuleAction, toggleRuleAction } from "@/app/actions/rules";
 import { ActionForm } from "@/components/ActionForm";
 import { type RuleDraft, RuleFields } from "@/components/RuleFields";
-import { Empty, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { Empty, MoreLink, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { listSteps, mustAnswer } from "@/lib/answers";
 import { facebookAccount, instagramAccount } from "@/lib/connections";
 import { type Channel, channelNames } from "@/lib/domain";
 import { facebookPosts, instagramPosts } from "@/lib/meta/social";
@@ -45,12 +46,13 @@ export async function RulesPage({
 }) {
   await requireAdmin();
   const query = await searchParams;
+  const steps = listSteps(param(query.more), 10);
   const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: rules }, { data: log }, templates, flows, { data: connection }] = await Promise.all([
+  const [{ data: rules, error }, { data: log }, templates, flows, { data: connection }] = await Promise.all([
     supabase
       .from("rules")
       .select(
-        "id, trigger, name, keywords, match, action, reply, private_reply, template_id, flow_id, post_ids, followers_only, position, active"
+        "id, trigger, name, keywords, match, action, reply, private_reply, template_id, flow_id, post_ids, followers_only, save_lead, position, active"
       )
       .eq("channel", channel)
       .order("position"),
@@ -59,7 +61,7 @@ export async function RulesPage({
       .select("id, rule_name, outcome, detail, created_at")
       .eq("channel", channel)
       .order("id", { ascending: false })
-      .limit(50),
+      .limit(steps * 50),
     channel === "whatsapp"
       ? supabase
           .from("templates")
@@ -72,6 +74,7 @@ export async function RulesPage({
       : Promise.resolve({ data: [] }),
     supabase.from("connections").select("connected").eq("kind", channel).maybeSingle()
   ]);
+  mustAnswer({ error });
   const list = (rules ?? []) as (RuleDraft & { position: number; active: boolean })[];
   const editing = list.find((rule) => rule.id === param(query.edit)) ?? null;
   const templateChoices = templateOptions(templates.data ?? []).filter(
@@ -121,6 +124,7 @@ export async function RulesPage({
                   </strong>{" "}
                   {rule.active ? <Pill tone="ink">On</Pill> : <Pill>Off</Pill>}
                   {rule.followers_only && <Pill>Followers only</Pill>}
+                  {rule.save_lead && <Pill>Saves a lead</Pill>}
                   <span className="anc-table-sub">{describe(rule)}</span>
                 </span>
                 <span className="anc-row-actions">
@@ -226,6 +230,9 @@ export async function RulesPage({
               </li>
             ))}
           </ol>
+        )}
+        {(log ?? []).length >= steps * 50 && steps < 10 && (
+          <MoreLink href={`/${channel}/rules?more=${steps + 1}#rule-log`}>Show older ones</MoreLink>
         )}
       </section>
     </div>

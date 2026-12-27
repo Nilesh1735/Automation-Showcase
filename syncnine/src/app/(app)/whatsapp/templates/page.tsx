@@ -3,6 +3,7 @@ import { createTemplateAction, deleteTemplateAction, syncTemplatesAction } from 
 import { ActionForm } from "@/components/ActionForm";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { Empty, Notice, Pill, Stats, ViewHead, when } from "@/components/ui";
+import { mustAnswer } from "@/lib/answers";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
@@ -19,13 +20,14 @@ const categoryNames: Record<string, string> = {
 export default async function Page() {
   await requireAdmin();
   const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: rows }, { data: connection }] = await Promise.all([
+  const [{ data: rows, error }, { data: connection }] = await Promise.all([
     supabase
       .from("templates")
       .select("id, name, language, category, status, reason, components, updated_at")
       .order("name"),
     supabase.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle()
   ]);
+  mustAnswer({ error });
   const templates = rows ?? [];
   const count = (status: string) => templates.filter((row) => row.status === status).length;
   const now = new Date();

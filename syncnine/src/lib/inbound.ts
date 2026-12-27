@@ -1,10 +1,8 @@
 import "server-only";
-import { facebookAccount, getConnection, instagramAccount, metaApp, whatsappAccount } from "@/lib/connections";
 import { CallBudgetSpent, callsLeft } from "@/lib/call-budget";
+import { facebookAccount, getConnection, instagramAccount, metaApp, whatsappAccount } from "@/lib/connections";
 import {
   autoReplyLimits,
-  receiptCalls,
-  statusOrder,
   autoReplyRoom,
   type Channel,
   fillReply,
@@ -12,9 +10,13 @@ import {
   type MatchMode,
   type OpeningDay,
   optKeyword,
-  shouldSendAway
+  receiptCalls,
+  shouldSendAway,
+  statusOrder
 } from "@/lib/domain";
 import { isFlowScreen, labelAnswers } from "@/lib/flows";
+import { captureLead } from "@/lib/lead-capture";
+import { answerSummary, isLeadForm, linkCodeIn, withoutLinkCode } from "@/lib/leads";
 import { addLog, addRuleLog } from "@/lib/logs";
 import type { InboundEvent } from "@/lib/meta/events";
 import { explainGraphError } from "@/lib/meta/graph";
@@ -32,8 +34,8 @@ import {
   type TemplateRow
 } from "@/lib/outbound";
 import { heldLimitText, isKeptType, maxHeldBytes, storeMedia } from "@/lib/storage";
-import { serviceClient } from "@/lib/supabase/server";
 import { sendingPaused } from "@/lib/subscription";
+import { serviceClient } from "@/lib/supabase/server";
 import { templateShape } from "@/lib/templates";
 
 type Event<T extends InboundEvent["type"]> = Extract<InboundEvent, { type: T }>;
@@ -50,12 +52,13 @@ type RuleRow = {
   flow_id: string | null;
   post_ids: string[];
   followers_only: boolean;
+  save_lead: boolean;
   position: number;
   active: boolean;
 };
 
-/** Outside calls one event may need, at most: a WhatsApp message with a file, a rule and a template reply. */
-const callsPerMessage = 30;
+/** Outside calls one event may need, at most: a WhatsApp message with a file, a lead, a rule and a template reply. */
+const callsPerMessage = 32;
 const callsPerOther = 8;
 
 /**
@@ -179,13 +182,15 @@ async function commentFlood(channel: Channel, authorId: string, now = new Date()
   return (count ?? 0) > 10;
 }
 
-/** The rules to try, in order. None while the subscription is paused, so nothing is sent (or logged as failed). */
+/**
+ * The rules to try, in order. While the subscription is paused a matching rule still saves its lead; the callers
+ * check sendingPaused() before anything is sent.
+ */
 async function activeRules(channel: Channel, trigger: "message" | "comment") {
-  if (await sendingPaused()) return [];
   const { data } = await serviceClient()
     .from("rules")
     .select(
-      "id, name, keywords, match, action, reply, private_reply, template_id, flow_id, post_ids, followers_only, position, active"
+      "id, name, keywords, match, action, reply, private_reply, template_id, flow_id, post_ids, followers_only, save_lead, position, active"
     )
     .eq("channel", channel)
     .eq("trigger", trigger)
@@ -239,12 +244,25 @@ async function onWhatsAppMessage(event: Event<"wa_message">) {
   }
 
   if (event.flow) {
-    await completeFlowSession(event.flow.token, event.flow.answers);
+    await completeFlowSession(event.flow.token, event.flow.answers, contactId);
     return;
   }
 
-  const replied = await runWhatsAppRules(event, conversationId, contactId);
+  const captured = await leadFromAdOrLink(event, contactId);
+  const replied = await runWhatsAppRules(event, conversationId, contactId, captured);
   if (!replied) await maybeSendAway(conversationId);
+}
+
+/** Saves a lead when the message came from a click-to-WhatsApp ad or a lead link. */
+async function leadFromAdOrLink(event: Event<"wa_message">, contactId: string) {
+  const need = withoutLinkCode(event.text);
+  if (event.ad) {
+    const { id, url, headline, click } = event.ad;
+    const lead = { source: "ad" as const, contactId, detail: headline || "Ad", need, ad: { id, url, headline, click } };
+    return Boolean(await captureLead(lead, "whatsapp"));
+  }
+  const linkCode = linkCodeIn(event.text);
+  return Boolean(linkCode && (await captureLead({ source: "link", contactId, linkCode, need }, "whatsapp")));
 }
 
 async function keepWhatsAppMedia(messageId: string, media: { id: string; mime: string; filename: string }) {
@@ -275,16 +293,16 @@ async function keepWhatsAppMedia(messageId: string, media: { id: string; mime: s
     .eq("id", messageId);
 }
 
-async function completeFlowSession(token: string, answers: Record<string, unknown>) {
+async function completeFlowSession(token: string, answers: Record<string, unknown>, contactId: string) {
   if (!token) return;
   const db = serviceClient();
   const { data: session } = await db
     .from("flow_sessions")
-    .select("id, flows(name, screens)")
+    .select("id, flows(name, category, screens)")
     .eq("token", token)
     .maybeSingle();
   if (!session) return;
-  const flow = session.flows as unknown as { name: string; screens: unknown[] } | null;
+  const flow = session.flows as unknown as { name: string; category: string; screens: unknown[] } | null;
   const screen = flow?.screens?.[0];
   const labelled = isFlowScreen(screen)
     ? labelAnswers(screen, answers)
@@ -294,11 +312,26 @@ async function completeFlowSession(token: string, answers: Record<string, unknow
     .update({ status: "completed", answers: labelled, completed_at: new Date().toISOString() })
     .eq("id", session.id);
   await addLog("flows", `A customer completed ${flow?.name ?? "a flow"}.`, { channel: "whatsapp" });
+  if (flow && isLeadForm(flow.category)) {
+    await captureLead(
+      { source: "form", contactId, detail: flow.name, need: answerSummary(labelled), answers: labelled },
+      "whatsapp"
+    );
+  }
 }
 
-async function runWhatsAppRules(event: Event<"wa_message">, conversationId: string, contactId: string) {
+async function runWhatsAppRules(
+  event: Event<"wa_message">,
+  conversationId: string,
+  contactId: string,
+  captured: boolean
+) {
   const rule = findRule(await activeRules("whatsapp", "message"), event.text);
   if (!rule) return false;
+  if (rule.save_lead && !captured) {
+    await captureLead({ source: "keyword", contactId, detail: rule.name, need: event.text }, "whatsapp");
+  }
+  if (await sendingPaused()) return false;
   // Counts as handled, so the away message doesn't go out instead.
   if (!(await autoReplyAllowed(contactId, rule.id))) return true;
   const note = `Auto-reply: ${rule.name}`;
@@ -492,8 +525,13 @@ async function onDirectMessage(event: Event<"dm">) {
 
   const rule = findRule(await activeRules(event.channel, "message"), event.text);
   if (!rule) return;
+  const notForThem = rule.followers_only && followsBusiness !== true;
+  if (rule.save_lead && !notForThem) {
+    await captureLead({ source: "keyword", contactId, detail: rule.name, need: event.text }, event.channel);
+  }
+  if (await sendingPaused()) return;
   if (!(await autoReplyAllowed(contactId, rule.id))) return;
-  if (rule.followers_only && followsBusiness !== true) {
+  if (notForThem) {
     await addRuleLog({
       ruleId: rule.id,
       ruleName: rule.name,
@@ -562,6 +600,20 @@ async function onComment(event: Event<"comment">) {
   if (!rule) return;
   if (await commentFlood(event.channel, event.fromId)) return;
   const person = event.channel === "instagram" ? { username: event.fromName } : { name: event.fromName };
+  if (rule.save_lead && event.fromId) {
+    await captureLead(
+      {
+        source: "keyword",
+        channel: event.channel,
+        externalId: event.fromId,
+        ...person,
+        detail: rule.name,
+        need: event.text
+      },
+      event.channel
+    );
+  }
+  if (await sendingPaused()) return;
   const problems: string[] = [];
   const publicText = fillReply(rule.reply, person);
   if (publicText) {

@@ -113,7 +113,7 @@ export default async function Page(props: PageProps<"/instagram/settings">) {
         </section>
       )}
       <MetaAppBox show="instagram" />
-      <LogList channel="instagram" area={param(query.area)} path="/instagram/settings" />
+      <LogList channel="instagram" area={param(query.area)} more={param(query.more)} path="/instagram/settings" />
     </div>
   );
 }

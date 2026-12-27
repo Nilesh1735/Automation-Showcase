@@ -50,3 +50,6 @@ next-env.d.ts
 # Playwright
 /test-results/
 /playwright-report/
+
+# Database backups (npm run backup) hold customers' details and belong outside this folder
+backups/

@@ -24,13 +24,16 @@ const kindsFor = (channels: Social[]): Kind[] => {
   return channels[0] === "facebook" ? facebook : instagram;
 };
 
-/** A new post: where, what kind, caption, files and when. */
+/** A new post: where, what kind, caption, files, collaborators and when. */
 export function PostForm({
   fixed,
+  collab,
   connected,
   defaultTime
 }: {
   fixed?: Social;
+  /** On the Brand collabs page: at least one account must be invited, and stories are left out. */
+  collab?: boolean;
   connected: Record<Social, boolean>;
   defaultTime: string;
 }) {
@@ -49,7 +52,7 @@ export function PostForm({
       setWhen("now");
     }, [])
   );
-  const kinds = kindsFor(channels.length ? channels : ["instagram"]);
+  const kinds = kindsFor(channels.length ? channels : ["instagram"]).filter((item) => !collab || item !== "story");
   const chosen = kinds.includes(kind) ? kind : (kinds[0] ?? "photo");
   const instagram = channels.includes("instagram");
   const accept =
@@ -137,6 +140,33 @@ export function PostForm({
           }
           help={instagram ? "Instagram takes JPEG photos and MP4 or MOV videos." : undefined}
         />
+      )}
+      {instagram && chosen !== "story" && (
+        <>
+          {collab && <input type="hidden" name="collab" value="1" />}
+          <label htmlFor={`${id}-collaborators`}>
+            Invite collaborators{collab ? "" : " (optional)"}
+            {fixed ? "" : ", Instagram only"}
+          </label>
+          <input
+            id={`${id}-collaborators`}
+            name="collaborators"
+            maxLength={300}
+            required={collab}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="@username, @username"
+            aria-describedby={`${id}-collaborators-help`}
+          />
+          <p id={`${id}-collaborators-help`} className="anc-field-help">
+            Up to 3 Instagram accounts. The post shows on their profile too once they accept.
+          </p>
+          <label className="anc-check" htmlFor={`${id}-paid`}>
+            <input id={`${id}-paid`} type="checkbox" name="paid_partnership" />
+            <span>Show Instagram&apos;s &quot;Paid partnership&quot; label</span>
+          </label>
+        </>
       )}
       <fieldset>
         <legend>When</legend>

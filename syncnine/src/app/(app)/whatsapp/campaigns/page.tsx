@@ -1,10 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cancelCampaignAction, createCampaignAction } from "@/app/actions/campaigns";
+import {
+  cancelCampaignAction,
+  createCampaignAction,
+  resendFailedAction,
+  resumeCampaignAction
+} from "@/app/actions/campaigns";
 import { ActionForm } from "@/components/ActionForm";
 import { CampaignBuilder } from "@/components/CampaignBuilder";
 import { LiveRefresh } from "@/components/LiveRefresh";
-import { Empty, Notice, Pill, param, Stats, ViewHead, when } from "@/components/ui";
+import { Empty, MoreLink, Notice, Pill, param, Stats, ViewHead, when } from "@/components/ui";
+import { listSteps, mustAnswer } from "@/lib/answers";
 import { utcToZonedInput } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
 import { getSettings } from "@/lib/settings";
@@ -17,6 +23,7 @@ export const metadata: Metadata = { title: "Bulk campaigns" };
 const statusNames: Record<string, string> = {
   scheduled: "Scheduled",
   sending: "Sending",
+  paused: "Paused",
   done: "Finished",
   cancelled: "Stopped"
 };
@@ -25,12 +32,13 @@ export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
   await requireAdmin();
   const query = await props.searchParams;
   const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: campaigns }, { data: templates }, { data: connection }] = await Promise.all([
+  const steps = listSteps(param(query.more), 10);
+  const [{ data: campaigns, error }, { data: templates }, { data: connection }] = await Promise.all([
     supabase
       .from("campaigns")
-      .select("id, name, status, send_at, finished_at, created_at, templates(name)")
+      .select("id, name, status, send_at, finished_at, created_at, hold_until, hold_reason, templates(name)")
       .order("created_at", { ascending: false })
-      .limit(30),
+      .limit(steps * 30),
     supabase
       .from("templates")
       .select("id, name, language, category, status, components")
@@ -38,6 +46,7 @@ export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
       .order("name"),
     supabase.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle()
   ]);
+  mustAnswer({ error });
   const list = campaigns ?? [];
   const { data: stats } = list.length
     ? await supabase.rpc("campaign_stats", { p_ids: list.map((item) => item.id) })
@@ -107,10 +116,15 @@ export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
                 {list.map((item) => {
                   const count = counts(item.id);
                   const template = (item.templates as unknown as { name: string } | null)?.name ?? "Deleted template";
+                  const onHold = item.status === "sending" && item.hold_reason !== "";
+                  const stuck = onHold || item.status === "paused";
                   return (
                     <tr key={item.id}>
                       <th scope="row">
-                        <Link className="anc-inline-link" href={`/whatsapp/campaigns?campaign=${item.id}#report`}>
+                        <Link
+                          className="anc-inline-link"
+                          href={`/whatsapp/campaigns?${steps > 1 ? `more=${steps}&` : ""}campaign=${item.id}#report`}
+                        >
                           {item.name}
                         </Link>
                         <span className="anc-table-sub">
@@ -119,9 +133,19 @@ export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
                         </span>
                       </th>
                       <td>
-                        <Pill tone={item.status === "sending" ? "ink" : "plain"}>
-                          {statusNames[item.status] ?? item.status}
+                        <Pill tone={stuck ? "red" : item.status === "sending" ? "ink" : "plain"}>
+                          {onHold ? "On hold" : (statusNames[item.status] ?? item.status)}
                         </Pill>
+                        {stuck && (
+                          <span className="anc-table-sub">
+                            {item.hold_reason}{" "}
+                            {onHold && item.hold_until
+                              ? `Tries again ${when(item.hold_until, settings.time_zone, now)}.`
+                              : onHold
+                                ? "Trying again now."
+                                : "Press Try again when it's fixed."}
+                          </span>
+                        )}
                         {count.waiting > 0 && item.status !== "cancelled" && (
                           <span className="anc-table-sub">{count.waiting} waiting</span>
                         )}
@@ -137,7 +161,30 @@ export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
                       </td>
                       <td>
                         <span className="anc-row-actions">
-                          {(item.status === "scheduled" || item.status === "sending") && (
+                          {stuck && (
+                            <ActionForm
+                              action={resumeCampaignAction}
+                              className="anc-row-actions"
+                              submit="Try again"
+                              busy="Trying..."
+                              buttonClass="anc-button anc-button-small anc-button-ghost"
+                            >
+                              <input type="hidden" name="campaign" value={item.id} />
+                            </ActionForm>
+                          )}
+                          {item.status === "done" && count.failed > 0 && (
+                            <ActionForm
+                              action={resendFailedAction}
+                              className="anc-row-actions"
+                              submit={`Send again to ${count.failed} failed`}
+                              busy="Starting..."
+                              buttonClass="anc-button anc-button-small anc-button-ghost"
+                              confirm={`Send ${item.name} again to the ${count.failed} it failed for? Meta charges for each message delivered. Anyone marked "may have arrived" could get it twice.`}
+                            >
+                              <input type="hidden" name="campaign" value={item.id} />
+                            </ActionForm>
+                          )}
+                          {(item.status === "scheduled" || item.status === "sending" || item.status === "paused") && (
                             <ActionForm
                               action={cancelCampaignAction}
                               className="anc-row-actions"
@@ -164,6 +211,9 @@ export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
               </tbody>
             </table>
           </div>
+        )}
+        {list.length >= steps * 30 && steps < 10 && (
+          <MoreLink href={`/whatsapp/campaigns?more=${steps + 1}`}>Show older campaigns</MoreLink>
         )}
       </section>
       {selected && (

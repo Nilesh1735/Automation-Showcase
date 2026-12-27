@@ -1,5 +1,6 @@
 import "server-only";
 import type { Channel } from "@/lib/domain";
+import { logProblem } from "@/lib/problem";
 import { serviceClient } from "@/lib/supabase/server";
 
 export const logAreas = [
@@ -13,7 +14,8 @@ export const logAreas = [
   "api",
   "system",
   "posting",
-  "connect"
+  "connect",
+  "leads"
 ] as const;
 export type LogArea = (typeof logAreas)[number];
 
@@ -29,7 +31,7 @@ export async function addLog(
   const { error } = await serviceClient()
     .from("logs")
     .insert({ area, body: body.slice(0, 1000), channel: options.channel ?? null, level: options.level ?? "info" });
-  if (error) console.error(`SyncNine: a log line couldn't be saved (${error.message}).`);
+  if (error) logProblem("a log line couldn't be saved", { error: error.message });
 }
 
 export async function addRuleLog(entry: {
@@ -50,5 +52,5 @@ export async function addRuleLog(entry: {
       outcome: entry.outcome,
       detail: entry.detail.slice(0, 500)
     });
-  if (error) console.error(`SyncNine: a rule log line couldn't be saved (${error.message}).`);
+  if (error) logProblem("a rule log line couldn't be saved", { error: error.message });
 }

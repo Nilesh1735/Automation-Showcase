@@ -19,6 +19,16 @@ export function cleanText(value: unknown, max: number) {
   return value.replace(controlCharacters, "").trim().slice(0, max);
 }
 
+/** Keeps a search to characters that are safe inside a PostgREST filter. */
+export function safeSearch(value: string) {
+  const text = value
+    .replace(/[^\p{L}\p{N} @._+-]/gu, "")
+    .trim()
+    .slice(0, 60);
+  // Numbers are kept without "+" or spaces, so "+91 98765 43210" finds 919876543210.
+  return /^\+?[\d\s-]+$/.test(text) ? text.replace(/[^\d]/g, "") : text;
+}
+
 /* Reply windows ------------------------------------------------------------------------------------------------------ */
 
 const hour = 60 * 60_000;
@@ -439,4 +449,19 @@ export function utcToZonedInput(date: Date, timeZone: string) {
   } catch {
     return date.toISOString().slice(0, 16);
   }
+}
+
+/**
+ * Time zones offered in the settings, always with the one that is saved: a list without it would show the first zone
+ * instead, and the next save would move the whole workspace there. JavaScript still lists India as Asia/Calcutta.
+ */
+export function timeZones(saved: string) {
+  let listed: string[] = [];
+  try {
+    listed = Intl.supportedValuesOf("timeZone");
+  } catch {
+    // Older runtimes have no list; the saved zone and the two below still work.
+  }
+  const zones = listed.map((zone) => (zone === "Asia/Calcutta" ? "Asia/Kolkata" : zone));
+  return [...new Set([...zones, "Asia/Kolkata", "UTC", saved].filter(Boolean))].sort();
 }

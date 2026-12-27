@@ -1,10 +1,12 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { atNames, collabNeedsPage, readCollaborators } from "@/lib/collabs";
+import { instagramAccount } from "@/lib/connections";
 import { zonedTimeToUtc } from "@/lib/domain";
-import { done, failed, type FormState, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
+import { done, type FormState, failed, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
-import { type PostKind, type PostRow, postKindNames, postProblem, publishPost } from "@/lib/publishing";
+import { type PostKind, type PostRow, postKindNames, postProblem, publishColumns, publishPost } from "@/lib/publishing";
 import { getSettings } from "@/lib/settings";
 import { staffWithRole } from "@/lib/staff";
 import { serviceClient } from "@/lib/supabase/server";
@@ -31,6 +33,18 @@ export async function createPostAction(_: FormState, form: FormData): Promise<Fo
     const problem = postProblem(channel, kind, media, caption);
     if (problem) return failed(channels.length > 1 ? `${channelNames[channel]}: ${problem}` : problem);
   }
+  let collaborators: string[] = [];
+  const typed = field(form, "collaborators", 300);
+  const paidPartnership = form.get("paid_partnership") === "on";
+  if (form.get("collab") === "1" && !typed) return failed("Add at least one account to invite.");
+  if (channels.includes("instagram") && (typed || paidPartnership)) {
+    if (kind === "story") return failed("Instagram doesn't take collaborators on stories.");
+    const account = await instagramAccount();
+    if (account?.login !== "facebook") return failed(collabNeedsPage);
+    const read = readCollaborators(typed, account.username);
+    if ("problem" in read) return failed(read.problem);
+    collaborators = read.names;
+  }
   const when = field(form, "when", 10);
   const settings = await getSettings();
   let publishAt: Date | null = new Date();
@@ -55,10 +69,12 @@ export async function createPostAction(_: FormState, form: FormData): Promise<Fo
         status,
         publish_at: publishAt?.toISOString() ?? null,
         repeat_weekly: when === "later" && form.get("repeat_weekly") === "on",
+        collaborators: channel === "instagram" ? collaborators : [],
+        paid_partnership: channel === "instagram" && paidPartnership,
         created_by: staff.userId
       }))
     )
-    .select("id, channel, kind, caption, media, status, publish_at, repeat_weekly, container_id, attempts");
+    .select(publishColumns);
   if (error || !rows) return failed();
   if (when !== "now") {
     refresh();
@@ -70,7 +86,7 @@ export async function createPostAction(_: FormState, form: FormData): Promise<Fo
   refresh();
   const lines = results.map(({ channel, outcome }) =>
     outcome.state === "published"
-      ? `${channelNames[channel]}: published.`
+      ? `${channelNames[channel]}: published${channel === "instagram" && collaborators.length > 0 ? `, with an invite to ${atNames(collaborators)}` : ""}.`
       : outcome.state === "waiting"
         ? `${channelNames[channel]}: Instagram is processing the video. It publishes within a few minutes.`
         : `${channelNames[channel]}: ${outcome.error}`
@@ -81,11 +97,7 @@ export async function createPostAction(_: FormState, form: FormData): Promise<Fo
 async function postFor(form: FormData) {
   const id = form.get("post");
   if (!isUuid(id)) return null;
-  const { data } = await serviceClient()
-    .from("posts")
-    .select("id, channel, kind, caption, media, status, publish_at, repeat_weekly, container_id, attempts")
-    .eq("id", id)
-    .maybeSingle();
+  const { data } = await serviceClient().from("posts").select(publishColumns).eq("id", id).maybeSingle();
   return data as PostRow | null;
 }
 

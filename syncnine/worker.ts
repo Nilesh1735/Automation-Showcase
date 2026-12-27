@@ -4,6 +4,7 @@
 // @ts-expect-error: made by `opennextjs-cloudflare build`, so it exists only after a build.
 import handler from "./.open-next/worker.js";
 import { callLimitFrom, countCall, withCallBudget } from "./src/lib/call-budget";
+import { logProblem } from "./src/lib/problem";
 
 type Env = { SITE_URL?: string; CRON_SECRET?: string; SUBREQUEST_LIMIT?: string };
 type Context = { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void };
@@ -26,7 +27,7 @@ export default {
 async function runScheduled(_event: unknown, env: Env, ctx: Context) {
   const secret = env.CRON_SECRET ?? "";
   if (secret.length < 32) {
-    console.error("SyncNine: CRON_SECRET is missing or shorter than 32 characters, so the scheduler can't run.");
+    logProblem("CRON_SECRET is missing or shorter than 32 characters, so the scheduler can't run");
     return;
   }
   const site = (env.SITE_URL ?? "https://localhost").replace(/\/$/, "");
@@ -35,5 +36,5 @@ async function runScheduled(_event: unknown, env: Env, ctx: Context) {
     headers: { Authorization: `Bearer ${secret}` }
   });
   const response: Response = await handler.fetch(request, env, ctx);
-  if (!response.ok) console.error(`SyncNine: the scheduler answered ${response.status}.`);
+  if (!response.ok) logProblem("the scheduler failed", { status: response.status });
 }

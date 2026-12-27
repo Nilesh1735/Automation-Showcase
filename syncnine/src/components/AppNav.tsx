@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  CalendarClock,
   CalendarDays,
+  Handshake,
   Image,
   Layers,
   LayoutTemplate,
@@ -13,6 +15,7 @@ import {
   Send,
   Share2,
   SlidersHorizontal,
+  UserPlus,
   Users,
   X,
   Zap
@@ -29,8 +32,17 @@ type Item = {
   admin?: boolean;
 };
 
-/** The menu, grouped like WaapLeads' sections: WhatsApp, Instagram, Facebook and Cross-post, then the team. */
+/** The menu: leads from every channel first, then WhatsApp, Instagram, Facebook and Cross-post, then the team. */
 export const navGroups: { id: string; name: string; items: Item[] }[] = [
+  {
+    id: "leads",
+    name: "Leads",
+    items: [
+      { href: "/leads", label: "Leads", icon: UserPlus },
+      { href: "/leads/follow-ups", label: "Follow-ups", icon: CalendarClock },
+      { href: "/leads/settings", label: "Lead settings", icon: SlidersHorizontal, admin: true }
+    ]
+  },
   {
     id: "whatsapp",
     name: "WhatsApp",
@@ -51,6 +63,7 @@ export const navGroups: { id: string; name: string; items: Item[] }[] = [
       { href: "/instagram/messages", label: "Direct messages", icon: Send, unread: "instagram" },
       { href: "/instagram/comments", label: "Comments", icon: MessageCircle },
       { href: "/instagram/content", label: "Content", icon: Image, admin: true },
+      { href: "/instagram/collabs", label: "Brand collabs", icon: Handshake, admin: true },
       { href: "/instagram/rules", label: "Automation rules", icon: Zap, admin: true },
       { href: "/instagram/settings", label: "Connect and settings", icon: SlidersHorizontal, admin: true }
     ]
@@ -76,6 +89,13 @@ export const navGroups: { id: string; name: string; items: Item[] }[] = [
   { id: "team", name: "Team", items: [{ href: "/team", label: "Team and password", icon: Users }] }
 ];
 
+/** The menu item a page belongs to: the longest match, so /leads/follow-ups isn't also Leads. */
+export function currentHref(pathname: string, hrefs: string[]) {
+  return hrefs
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
 export function AppNav({
   unread,
   isAdmin
@@ -89,9 +109,12 @@ export function AppNav({
   const groups = navGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => isAdmin || !item.admin) }))
     .filter((group) => group.items.length > 0);
-  const current = groups
-    .flatMap((group) => group.items.map((item) => ({ ...item, group: group.name })))
-    .find((item) => pathname.startsWith(item.href));
+  const items = groups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.name })));
+  const here = currentHref(
+    pathname,
+    items.map((item) => item.href)
+  );
+  const current = items.find((item) => item.href === here);
   return (
     <nav className="anc-social-nav" aria-label="SyncNine">
       <button
@@ -118,7 +141,7 @@ export function AppNav({
                   <li key={item.href}>
                     <Link
                       href={item.href}
-                      aria-current={pathname.startsWith(item.href) ? "page" : undefined}
+                      aria-current={item.href === here ? "page" : undefined}
                       onClick={() => setOpen(false)}
                     >
                       <Icon size={17} aria-hidden="true" />

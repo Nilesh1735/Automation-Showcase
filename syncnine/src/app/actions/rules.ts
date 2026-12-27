@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { type Channel, type MatchMode, parseKeywords, regexProblem } from "@/lib/domain";
-import { done, failed, type FormState, field, isUuid } from "@/lib/forms";
+import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
 import { staffWithRole } from "@/lib/staff";
 import { serviceClient } from "@/lib/supabase/server";
@@ -85,7 +85,8 @@ export async function saveRuleAction(_: FormState, form: FormData): Promise<Form
     template_id: templateId,
     flow_id: flowId,
     post_ids: postIds,
-    followers_only: channel === "instagram" && form.get("followers_only") === "on"
+    followers_only: channel === "instagram" && form.get("followers_only") === "on",
+    save_lead: form.get("save_lead") === "on"
   };
   const id = form.get("rule");
   if (isUuid(id)) {

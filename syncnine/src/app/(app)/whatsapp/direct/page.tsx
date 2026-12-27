@@ -3,7 +3,8 @@ import Link from "next/link";
 import { directTemplateAction, directTextAction } from "@/app/actions/inbox";
 import { ActionForm } from "@/components/ActionForm";
 import { TemplateFields } from "@/components/TemplateFields";
-import { Empty, Notice, Pill, ViewHead, when } from "@/components/ui";
+import { Empty, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { isUuid } from "@/lib/forms";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
@@ -11,10 +12,11 @@ import { templateOptions } from "@/lib/template-options";
 
 export const metadata: Metadata = { title: "Direct message" };
 
-export default async function Page() {
+export default async function Page(props: PageProps<"/whatsapp/direct">) {
   const staff = await requireStaff();
+  const leadId = param((await props.searchParams).lead);
   const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: templates }, { data: connection }, { data: recent }] = await Promise.all([
+  const [{ data: templates }, { data: connection }, { data: recent }, { data: lead }] = await Promise.all([
     supabase
       .from("templates")
       .select("id, name, language, category, status, components")
@@ -27,7 +29,11 @@ export default async function Page() {
       .eq("direction", "out")
       .like("note", "Direct message%")
       .order("created_at", { ascending: false })
-      .limit(20)
+      .limit(20),
+    // Opened from a lead with no chat yet: its number and name are filled in.
+    isUuid(leadId)
+      ? supabase.from("leads").select("name, phone").eq("id", leadId).maybeSingle()
+      : Promise.resolve({ data: null })
   ]);
   const options = templateOptions(templates ?? []);
   const now = new Date();
@@ -55,13 +61,14 @@ export default async function Page() {
               <input
                 id="direct-phone"
                 name="phone"
+                defaultValue={lead?.phone ?? ""}
                 inputMode="tel"
                 placeholder="919876543210"
                 autoComplete="off"
                 required
               />
               <label htmlFor="direct-name">Name (optional)</label>
-              <input id="direct-name" name="name" maxLength={120} autoComplete="off" />
+              <input id="direct-name" name="name" maxLength={120} defaultValue={lead?.name ?? ""} autoComplete="off" />
               <TemplateFields templates={options} />
             </ActionForm>
           )}

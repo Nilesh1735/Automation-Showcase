@@ -40,6 +40,35 @@ describe("parseWebhook: WhatsApp", () => {
     expect(event.phoneNumberId).toBe("PHONE");
   });
 
+  it("reads the ad behind a first message, and ignores posts and odd values", () => {
+    const from = (referral: unknown) => {
+      const [event] = parseWebhook(
+        wa({
+          messages: [{ from: "919800000001", id: "wamid.9", type: "text", text: { body: "Hi" }, referral }]
+        }),
+        now
+      );
+      return event?.type === "wa_message" ? event.ad : undefined;
+    };
+    expect(
+      from({
+        source_url: "https://fb.me/x",
+        source_id: "120",
+        source_type: "ad",
+        headline: "Winter offer",
+        body: "Book now",
+        media_type: "image",
+        ctwa_clid: "abc"
+      })
+    ).toEqual({ id: "120", url: "https://fb.me/x", headline: "Winter offer", body: "Book now", click: "abc" });
+    expect(from({ source_type: "post", source_id: "1" })).toBeNull();
+    expect(from(undefined)).toBeNull();
+    expect(from({ source_type: "ad", source_url: "javascript:alert(1)", headline: 5 })).toMatchObject({
+      url: "",
+      headline: ""
+    });
+  });
+
   it("reads an image with its media id", () => {
     const [event] = parseWebhook(
       wa({

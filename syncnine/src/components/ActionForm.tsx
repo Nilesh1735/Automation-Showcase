@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, type ReactNode, startTransition, useActionState, useEffect, useRef } from "react";
+import { answered, keepFields } from "@/lib/answered";
 import type { FormState } from "@/lib/forms";
 
 type Props = {
@@ -35,24 +36,37 @@ export function ActionForm({
   label,
   footer
 }: Props) {
-  const [state, run, pending] = useActionState(action, { error: "" });
+  const [state, run, pending] = useActionState(answered(action), { error: "" });
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (state.done && resetOnDone && state.at) form.current?.reset();
   }, [state, resetOnDone]);
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitted = (data: FormData) => {
     if (pending) return;
     if (confirm && !window.confirm(confirm)) return;
-    const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    const data = new FormData(event.currentTarget, submitter instanceof HTMLButtonElement ? submitter : null);
     startTransition(() => run(data));
+  };
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    submitted(new FormData(event.currentTarget, submitter instanceof HTMLButtonElement ? submitter : null));
+  };
+  const onEarlySubmit = (data: FormData) => {
+    keepFields(form.current);
+    submitted(data);
   };
 
   return (
-    <form ref={form} className={className} onSubmit={onSubmit} aria-label={label} aria-busy={pending}>
+    <form
+      ref={form}
+      className={className}
+      action={onEarlySubmit}
+      onSubmit={onSubmit}
+      aria-label={label}
+      aria-busy={pending}
+    >
       {children}
       {(submit || footer) && (
         <div className="anc-form-actions">

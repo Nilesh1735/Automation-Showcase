@@ -16,6 +16,7 @@ export type RuleDraft = {
   flow_id: string | null;
   post_ids: string[];
   followers_only: boolean;
+  save_lead: boolean;
 };
 
 type Choice = { id: string; name: string };
@@ -238,6 +239,10 @@ export function RuleFields({
           <span>Only for people who follow the account (direct messages)</span>
         </label>
       )}
+      <label className="anc-check" htmlFor={`${id}-lead`}>
+        <input id={`${id}-lead`} type="checkbox" name="save_lead" defaultChecked={rule?.save_lead} />
+        <span>Save as a lead</span>
+      </label>
     </>
   );
 }

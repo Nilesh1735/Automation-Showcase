@@ -25,19 +25,12 @@ const fallback: Settings = {
 
 /** The workspace settings, once per request. */
 export const getSettings = cache(async (): Promise<Settings> => {
-  const { data } = await serviceClient()
+  const { data, error } = await serviceClient()
     .from("settings")
     .select("business_name, time_zone, opt_in_only, away_on, away_text, away_hours, reply_within_minutes")
     .maybeSingle();
+  // Guessing here could message people who never opted in, so a database that doesn't answer is an error.
+  if (error) throw new Error(`The settings couldn't be read (${error.message}).`);
   if (!data) return fallback;
   return { ...fallback, ...data, away_hours: isValidHours(data.away_hours) ? data.away_hours : fallback.away_hours };
 });
-
-/** Time zones offered in the settings. */
-export function timeZones() {
-  try {
-    return Intl.supportedValuesOf("timeZone");
-  } catch {
-    return ["Asia/Kolkata", "UTC"];
-  }
-}

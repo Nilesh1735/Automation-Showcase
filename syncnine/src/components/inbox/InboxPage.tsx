@@ -1,14 +1,19 @@
-import { Paperclip, Send } from "lucide-react";
+import { Paperclip } from "lucide-react";
 import Link from "next/link";
-import { chatFlowAction, chatTemplateAction, replyAction, updateChatAction } from "@/app/actions/inbox";
+import { chatFlowAction, chatTemplateAction, updateChatAction } from "@/app/actions/inbox";
 import { ActionForm } from "@/components/ActionForm";
 import { ChatLog, type LogMessage } from "@/components/inbox/ChatLog";
+import { InstantReplies } from "@/components/inbox/InstantReplies";
+import { ReplyForm } from "@/components/inbox/ReplyForm";
+import { LinkBusy } from "@/components/LinkBusy";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { MediaPicker } from "@/components/MediaPicker";
 import { TemplateFields } from "@/components/TemplateFields";
-import { Empty, Notice, Pill, param, ViewHead, when } from "@/components/ui";
-import { type Channel, channelNames, isReplyDue, replyWindow } from "@/lib/domain";
+import { Empty, MoreLink, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { listSteps, mustAnswer } from "@/lib/answers";
+import { type Channel, channelNames, isReplyDue, replyWindow, safeSearch } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
+import { openStages } from "@/lib/leads";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
@@ -47,6 +52,10 @@ type ContactRow = {
   opted_out: boolean;
   is_lead: boolean;
 };
+/** How many chats and messages each "Show older" adds. Supabase answers at most 1,000 rows. */
+const chatStep = 100;
+const messageStep = 150;
+
 type ConversationRow = {
   id: string;
   status: Status;
@@ -61,16 +70,6 @@ type ConversationRow = {
 const nameOf = (contact: ContactRow, channel: Channel) =>
   contact.name ||
   (contact.username ? `@${contact.username}` : channel === "whatsapp" ? `+${contact.external_id}` : "Customer");
-
-/** Keeps a search to characters that are safe inside a PostgREST filter. */
-const safeSearch = (value: string) => {
-  const text = value
-    .replace(/[^\p{L}\p{N} @._+-]/gu, "")
-    .trim()
-    .slice(0, 60);
-  // Numbers are kept without "+" or spaces, so "+91 98765 43210" finds 919876543210.
-  return /^\+?[\d\s-]+$/.test(text) ? text.replace(/[^\d]/g, "") : text;
-};
 
 /** One channel's inbox: the chat list with filters, the open chat and the ways to reply. */
 export async function InboxPage({
@@ -87,6 +86,10 @@ export async function InboxPage({
   const status = (param(query.status) in statusNames ? param(query.status) : "all") as Status | "all";
   const search = safeSearch(param(query.q));
   const selectedId = param(query.c);
+  const chatSteps = listSteps(param(query.more), 10);
+  const chatLimit = chatSteps * chatStep;
+  const messageSteps = listSteps(param(query.older), 6);
+  const messageLimit = messageSteps * messageStep;
 
   let listQuery = supabase
     .from("conversations")
@@ -95,7 +98,7 @@ export async function InboxPage({
     )
     .eq("channel", channel)
     .order("last_message_at", { ascending: false })
-    .limit(100);
+    .limit(chatLimit);
   if (status !== "all") listQuery = listQuery.eq("status", status);
   if (search) {
     listQuery = listQuery.or(`name.ilike.%${search}%,username.ilike.%${search}%,external_id.ilike.%${search}%`, {
@@ -106,15 +109,18 @@ export async function InboxPage({
     const base = supabase.from("conversations").select("id", { count: "exact", head: true }).eq("channel", channel);
     return value === "all" ? base : base.eq("status", value);
   };
-  const [{ data: rows }, all, open, pending, resolved, { data: team }, { data: connection }] = await Promise.all([
-    listQuery,
-    countFor("all"),
-    countFor("open"),
-    countFor("pending"),
-    countFor("resolved"),
-    supabase.from("staff").select("user_id, name").order("name"),
-    supabase.from("connections").select("connected").eq("kind", channel).maybeSingle()
-  ]);
+  const [{ data: rows, error }, all, open, pending, resolved, { data: team }, { data: connection }] = await Promise.all(
+    [
+      listQuery,
+      countFor("all"),
+      countFor("open"),
+      countFor("pending"),
+      countFor("resolved"),
+      supabase.from("staff").select("user_id, name").order("name"),
+      supabase.from("connections").select("connected").eq("kind", channel).maybeSingle()
+    ]
+  );
+  mustAnswer({ error });
   const counts = {
     all: all.count ?? 0,
     open: open.count ?? 0,
@@ -139,7 +145,13 @@ export async function InboxPage({
 
   const href = (change: Record<string, string>) => {
     const next = new URLSearchParams();
-    const merged = { status: status === "all" ? "" : status, q: search, c: active?.id ?? "", ...change };
+    const merged = {
+      status: status === "all" ? "" : status,
+      q: search,
+      c: active?.id ?? "",
+      more: chatSteps > 1 ? String(chatSteps) : "",
+      ...change
+    };
     for (const [key, value] of Object.entries(merged)) if (value) next.set(key, value);
     const text = next.toString();
     return text ? `${head.path}?${text}` : head.path;
@@ -147,18 +159,20 @@ export async function InboxPage({
 
   let messages: LogMessage[] = [];
   let lastFromCustomer = false;
+  let olderMessages = false;
+  let openLead = "";
   const extras: { templates: ReturnType<typeof templateOptions>; flows: { id: string; name: string }[] } = {
     templates: [],
     flows: []
   };
   if (active) {
-    const [{ data: messageRows }, templates, flows] = await Promise.all([
+    const [{ data: messageRows, error: messagesError }, templates, flows, { data: lead }] = await Promise.all([
       supabase
         .from("messages")
         .select("id, direction, sender, kind, body, media, note, status, error, created_at")
         .eq("conversation_id", active.id)
         .order("created_at", { ascending: false })
-        .limit(150),
+        .limit(messageLimit),
       channel === "whatsapp"
         ? supabase
             .from("templates")
@@ -168,8 +182,17 @@ export async function InboxPage({
         : Promise.resolve({ data: [] }),
       channel === "whatsapp"
         ? supabase.from("flows").select("id, name").eq("status", "PUBLISHED").order("name")
-        : Promise.resolve({ data: [] })
+        : Promise.resolve({ data: [] }),
+      supabase
+        .from("leads")
+        .select("id")
+        .eq("contact_id", active.contacts.id)
+        .in("stage", [...openStages])
+        .maybeSingle()
     ]);
+    mustAnswer({ error: messagesError });
+    olderMessages = (messageRows ?? []).length >= messageLimit;
+    openLead = lead?.id ?? "";
     extras.templates = templateOptions(templates.data ?? []);
     extras.flows = flows.data ?? [];
     const name = nameOf(active.contacts, channel);
@@ -220,6 +243,8 @@ export async function InboxPage({
     <div className="anc-social-view">
       <LiveRefresh scope="inbox" />
       <ViewHead title={head.title} text={head.text} />
+      {param(query.reason) === "admins-only" && <Notice>That page is for owners and admins. Ask one of them.</Notice>}
+      {param(query.reason) === "owner-only" && <Notice>That page is for the owner.</Notice>}
       {!connected && (
         <Notice href={head.settings} link={canAdmin ? "Open the settings" : undefined}>
           {channelNames[channel]} isn&apos;t connected, so replies can&apos;t go out.
@@ -251,7 +276,7 @@ export async function InboxPage({
               <Link
                 key={id}
                 className="anc-chip"
-                href={href({ status: id === "all" ? "" : id, c: "" })}
+                href={href({ status: id === "all" ? "" : id, c: "", more: "" })}
                 aria-current={status === id ? "page" : undefined}
               >
                 {id === "all" ? "All" : id === "pending" ? "Waiting" : statusNames[id]} ({counts[id]})
@@ -290,193 +315,193 @@ export async function InboxPage({
                         {item.contacts.is_lead && <Pill>Lead</Pill>}
                         {item.contacts.opted_out && <Pill tone="red">Opted out</Pill>}
                       </span>
+                      <LinkBusy />
                     </Link>
                   </li>
                 );
               })}
             </ul>
           )}
+          {list.length >= chatLimit &&
+            (chatSteps < 10 ? (
+              <MoreLink href={href({ more: String(chatSteps + 1) })}>Show older chats</MoreLink>
+            ) : (
+              <p className="anc-field-help">Showing the newest {chatLimit}. Search to find older ones.</p>
+            ))}
         </div>
         {active && reply && (
-          <div className="anc-sample anc-inbox-chat">
-            <div className="anc-chat-head">
-              <div>
-                <h2>{name}</h2>
-                <p>
-                  {channel === "whatsapp"
-                    ? `+${active.contacts.external_id}`
-                    : active.contacts.username
-                      ? `@${active.contacts.username}`
-                      : channelNames[channel]}
-                  {active.contacts.opted_out ? ". Replied STOP." : ""}
-                </p>
-              </div>
-              <ActionForm
-                action={updateChatAction}
-                className="anc-chat-controls anc-fields"
-                submit="Save"
-                buttonClass="anc-button anc-button-small anc-button-ghost"
-              >
-                <input type="hidden" name="conversation" value={active.id} />
-                <input type="hidden" name="contact" value={active.contacts.id} />
+          // The key starts the log and the reply box afresh for each chat, so neither needs one of its own.
+          <InstantReplies key={active.id}>
+            <div className="anc-sample anc-inbox-chat">
+              <div className="anc-chat-head">
                 <div>
-                  <label htmlFor={`${channel}-status`}>Status</label>
-                  <select
-                    id={`${channel}-status`}
-                    name="status"
-                    defaultValue={active.status}
-                    key={`${active.id}-status-${active.status}`}
-                  >
-                    {(Object.keys(statusNames) as Status[]).map((id) => (
-                      <option key={id} value={id}>
-                        {statusNames[id]}
-                      </option>
-                    ))}
-                  </select>
+                  <h2>{name}</h2>
+                  <p>
+                    {channel === "whatsapp"
+                      ? `+${active.contacts.external_id}`
+                      : active.contacts.username
+                        ? `@${active.contacts.username}`
+                        : channelNames[channel]}
+                    {active.contacts.opted_out ? ". Replied STOP." : ""}
+                  </p>
                 </div>
-                <div>
-                  <label htmlFor={`${channel}-assignee`}>Handled by</label>
-                  <select
-                    id={`${channel}-assignee`}
-                    name="assignee"
-                    defaultValue={active.assignee ?? ""}
-                    key={`${active.id}-assignee-${active.assignee ?? ""}`}
-                  >
-                    <option value="">Nobody yet</option>
-                    {(team ?? []).map((member) => (
-                      <option key={member.user_id} value={member.user_id}>
-                        {member.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <label className="anc-check" htmlFor={`${channel}-lead`}>
-                  <input
-                    id={`${channel}-lead`}
-                    type="checkbox"
-                    name="lead"
-                    defaultChecked={active.contacts.is_lead}
-                    key={`${active.id}-lead-${active.contacts.is_lead}`}
-                  />
-                  <span>Lead</span>
-                </label>
-              </ActionForm>
-            </div>
-            {reply.state === "open" && (
-              <p className="anc-chat-info">
-                Free replies until {when(reply.closesAt.toISOString(), settings.time_zone, now)}.
-              </p>
-            )}
-            {reply.state === "human-agent" && (
-              <p className="anc-chat-info">
-                More than 24 hours since {name}&apos;s last message. Replies go as human agent messages until{" "}
-                {when(reply.closesAt.toISOString(), settings.time_zone, now)}. Meta must have approved Human Agent for
-                the app.
-              </p>
-            )}
-            <ChatLog
-              key={active.id}
-              conversationId={active.id}
-              unread={active.unread}
-              name={name}
-              messages={messages}
-            />
-            {lastFromCustomer && active.status === "open" && <p className="anc-field-help">Waiting for a reply.</p>}
-            {reply.state === "open" || reply.state === "human-agent" ? (
-              <ActionForm action={replyAction} className="anc-chat-form" resetOnDone label={`Reply to ${name}`}>
-                <input type="hidden" name="conversation" value={active.id} />
-                <label className="visually-hidden" htmlFor={`${channel}-reply`}>
-                  Reply to {name}
-                </label>
-                <input
-                  id={`${channel}-reply`}
-                  name="text"
-                  placeholder={`Reply to ${name}`}
-                  autoComplete="off"
-                  maxLength={channel === "whatsapp" ? 4096 : 1000}
-                  disabled={!connected || active.contacts.opted_out}
-                />
-                <button
-                  type="submit"
-                  className="anc-button"
-                  disabled={!connected || active.contacts.opted_out}
-                  aria-label="Send"
+                <ActionForm
+                  action={updateChatAction}
+                  className="anc-chat-controls anc-fields"
+                  submit="Save"
+                  buttonClass="anc-button anc-button-small anc-button-ghost"
                 >
-                  <Send size={16} aria-hidden="true" />
-                  <span>Send</span>
-                </button>
-                {channel === "whatsapp" && (
-                  <details className="anc-customer-test">
-                    <summary>
-                      <Paperclip size={14} aria-hidden="true" /> Attach a file
-                    </summary>
-                    <MediaPicker
-                      max={1}
-                      label="Photo, video, audio or PDF"
-                      accept="image/jpeg,image/png,video/mp4,audio/ogg,audio/mpeg,audio/aac,audio/mp4,application/pdf"
-                      help="The message box becomes its caption. WhatsApp takes photos up to 5 MB and videos up to 16 MB."
-                    />
-                  </details>
-                )}
-              </ActionForm>
-            ) : reply.state === "closed" ? (
-              <p className="anc-chat-info">
-                {active.last_customer_at
-                  ? `More than 7 days since ${name}'s last message, so Meta won't deliver a reply. They need to write again.`
-                  : `${name} hasn't written yet, so Meta won't deliver a message.`}
-              </p>
-            ) : null}
-            {channel === "whatsapp" && reply.state === "template-only" && (
-              <>
+                  <input type="hidden" name="conversation" value={active.id} />
+                  <input type="hidden" name="contact" value={active.contacts.id} />
+                  <div>
+                    <label htmlFor={`${channel}-status`}>Status</label>
+                    <select
+                      id={`${channel}-status`}
+                      name="status"
+                      defaultValue={active.status}
+                      key={`${active.id}-status-${active.status}`}
+                    >
+                      {(Object.keys(statusNames) as Status[]).map((id) => (
+                        <option key={id} value={id}>
+                          {statusNames[id]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor={`${channel}-assignee`}>Handled by</label>
+                    <select
+                      id={`${channel}-assignee`}
+                      name="assignee"
+                      defaultValue={active.assignee ?? ""}
+                      key={`${active.id}-assignee-${active.assignee ?? ""}`}
+                    >
+                      <option value="">Nobody yet</option>
+                      {(team ?? []).map((member) => (
+                        <option key={member.user_id} value={member.user_id}>
+                          {member.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {openLead ? (
+                    <Link className="anc-button anc-button-small anc-button-ghost" href={`/leads/${openLead}`}>
+                      Open the lead
+                    </Link>
+                  ) : (
+                    <label className="anc-check" htmlFor={`${channel}-lead`}>
+                      <input id={`${channel}-lead`} type="checkbox" name="lead" key={`${active.id}-lead`} />
+                      <span>Lead</span>
+                    </label>
+                  )}
+                </ActionForm>
+              </div>
+              {reply.state === "open" && (
+                <p className="anc-chat-info">
+                  Free replies until {when(reply.closesAt.toISOString(), settings.time_zone, now)}.
+                </p>
+              )}
+              {reply.state === "human-agent" && (
+                <p className="anc-chat-info">
+                  More than 24 hours since {name}&apos;s last message. Replies go as human agent messages until{" "}
+                  {when(reply.closesAt.toISOString(), settings.time_zone, now)}. Meta must have approved Human Agent for
+                  the app.
+                </p>
+              )}
+              {olderMessages && (
+                <p className="anc-chat-info">
+                  {messageSteps < 6 ? (
+                    <Link className="anc-inline-link" href={href({ older: String(messageSteps + 1) })} scroll={false}>
+                      Show earlier messages
+                    </Link>
+                  ) : (
+                    `Showing the last ${messageLimit} messages.`
+                  )}
+                </p>
+              )}
+              <ChatLog conversationId={active.id} unread={active.unread} name={name} messages={messages} />
+              {lastFromCustomer && active.status === "open" && <p className="anc-field-help">Waiting for a reply.</p>}
+              {reply.state === "open" || reply.state === "human-agent" ? (
+                <ReplyForm
+                  conversationId={active.id}
+                  id={`${channel}-reply`}
+                  name={name}
+                  max={channel === "whatsapp" ? 4096 : 1000}
+                  disabled={!connected || active.contacts.opted_out}
+                >
+                  {channel === "whatsapp" && (
+                    <details className="anc-customer-test">
+                      <summary>
+                        <Paperclip size={14} aria-hidden="true" /> Attach a file
+                      </summary>
+                      <MediaPicker
+                        max={1}
+                        label="Photo, video, audio or PDF"
+                        accept="image/jpeg,image/png,video/mp4,audio/ogg,audio/mpeg,audio/aac,audio/mp4,application/pdf"
+                        help="The message box becomes its caption. WhatsApp takes photos up to 5 MB and videos up to 16 MB."
+                      />
+                    </details>
+                  )}
+                </ReplyForm>
+              ) : reply.state === "closed" ? (
                 <p className="anc-chat-info">
                   {active.last_customer_at
-                    ? `More than 24 hours since ${name}'s last message`
-                    : `${name} hasn't written yet`}
-                  , so WhatsApp allows only an approved template.
+                    ? `More than 7 days since ${name}'s last message, so Meta won't deliver a reply. They need to write again.`
+                    : `${name} hasn't written yet, so Meta won't deliver a message.`}
                 </p>
-                {extras.templates.length > 0 ? (
-                  <ActionForm
-                    action={chatTemplateAction}
-                    className="anc-chat-form anc-template-send anc-fields"
-                    submit="Send the template"
-                    busy="Sending..."
-                  >
+              ) : null}
+              {channel === "whatsapp" && reply.state === "template-only" && (
+                <>
+                  <p className="anc-chat-info">
+                    {active.last_customer_at
+                      ? `More than 24 hours since ${name}'s last message`
+                      : `${name} hasn't written yet`}
+                    , so WhatsApp allows only an approved template.
+                  </p>
+                  {extras.templates.length > 0 ? (
+                    <ActionForm
+                      action={chatTemplateAction}
+                      className="anc-chat-form anc-template-send anc-fields"
+                      submit="Send the template"
+                      busy="Sending..."
+                    >
+                      <input type="hidden" name="conversation" value={active.id} />
+                      <TemplateFields templates={extras.templates} />
+                    </ActionForm>
+                  ) : (
+                    <Notice href="/whatsapp/templates" link={canAdmin ? "Open templates" : undefined}>
+                      No approved templates yet.
+                    </Notice>
+                  )}
+                </>
+              )}
+              {channel === "whatsapp" && reply.state === "open" && extras.flows.length > 0 && (
+                <details className="anc-customer-test">
+                  <summary>Send a form (WhatsApp Flow)</summary>
+                  <ActionForm action={chatFlowAction} submit="Send the form" busy="Sending...">
                     <input type="hidden" name="conversation" value={active.id} />
-                    <TemplateFields templates={extras.templates} />
+                    <label htmlFor="chat-flow">Form</label>
+                    <select id="chat-flow" name="flow">
+                      {extras.flows.map((flow) => (
+                        <option key={flow.id} value={flow.id}>
+                          {flow.name}
+                        </option>
+                      ))}
+                    </select>
+                    <label htmlFor="chat-flow-body">Message</label>
+                    <input
+                      id="chat-flow-body"
+                      name="body"
+                      maxLength={1024}
+                      placeholder="Please fill in this short form."
+                    />
+                    <label htmlFor="chat-flow-cta">Button</label>
+                    <input id="chat-flow-cta" name="cta" maxLength={30} placeholder="Open form" />
                   </ActionForm>
-                ) : (
-                  <Notice href="/whatsapp/templates" link={canAdmin ? "Open templates" : undefined}>
-                    No approved templates yet.
-                  </Notice>
-                )}
-              </>
-            )}
-            {channel === "whatsapp" && reply.state === "open" && extras.flows.length > 0 && (
-              <details className="anc-customer-test">
-                <summary>Send a form (WhatsApp Flow)</summary>
-                <ActionForm action={chatFlowAction} submit="Send the form" busy="Sending...">
-                  <input type="hidden" name="conversation" value={active.id} />
-                  <label htmlFor="chat-flow">Form</label>
-                  <select id="chat-flow" name="flow">
-                    {extras.flows.map((flow) => (
-                      <option key={flow.id} value={flow.id}>
-                        {flow.name}
-                      </option>
-                    ))}
-                  </select>
-                  <label htmlFor="chat-flow-body">Message</label>
-                  <input
-                    id="chat-flow-body"
-                    name="body"
-                    maxLength={1024}
-                    placeholder="Please fill in this short form."
-                  />
-                  <label htmlFor="chat-flow-cta">Button</label>
-                  <input id="chat-flow-cta" name="cta" maxLength={30} placeholder="Open form" />
-                </ActionForm>
-              </details>
-            )}
-          </div>
+                </details>
+              )}
+            </div>
+          </InstantReplies>
         )}
       </div>
     </div>
