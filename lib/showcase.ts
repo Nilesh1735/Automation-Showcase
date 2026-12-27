@@ -4,6 +4,7 @@ import lumanguideShot from "@/assets/work/lumanguide-home-v2.webp";
 import omnicrewShot from "@/assets/work/omnicrew-home-v2.webp";
 import assistantShot from "@/assets/work/sample-assistant-v1.webp";
 import crmShot from "@/assets/work/sample-crm-v1.webp";
+import syncShot from "@/assets/work/sample-syncnine-v1.webp";
 import workflowShot from "@/assets/work/sample-workflow-v1.webp";
 import tablenineShot from "@/assets/work/tablenine-menu-v1.webp";
 import { type SampleSlug, sampleBuilds } from "@/lib/sample-builds";
@@ -91,7 +92,8 @@ export const showcaseSections: ShowcaseSection[] = [
     title: "CRM and lead follow-up",
     phrase: "CRMs",
     pageLead: "CRMs and lead follow-up built by AgentNine Studio. Open any of them and try it live.",
-    intro: "Add a lead, move it along the board and clear today's follow-ups. Everything stays in your browser.",
+    intro:
+      "Move a lead along the board, or answer WhatsApp, Instagram and Facebook chats from one inbox. Everything stays in your browser.",
     seeAll: "See all CRM builds"
   },
   {
@@ -107,6 +109,10 @@ export const showcaseSections: ShowcaseSection[] = [
 const sampleShots: Record<SampleSlug, { src: StaticImageData; alt: string }> = {
   assistant: { src: assistantShot, alt: "Service chat assistant with a chat about booking a visit and quick-reply buttons" },
   crm: { src: crmShot, alt: "Lead pipeline board with columns from New to Won beside the follow-ups that are due" },
+  syncnine: {
+    src: syncShot,
+    alt: "SyncNine with its Leads, WhatsApp and Instagram menus beside an open WhatsApp chat"
+  },
   workflow: { src: workflowShot, alt: "Enquiry workflow with an enquiry form beside a step-by-step run log" }
 };
 

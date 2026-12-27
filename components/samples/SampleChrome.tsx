@@ -2,6 +2,7 @@ import Link from "next/link";
 import { HubBrand } from "@/components/HubChrome";
 import { AssistantSample } from "@/components/samples/AssistantSample";
 import { CrmSample } from "@/components/samples/CrmSample";
+import { SocialSample } from "@/components/samples/SocialSample";
 import { WorkflowSample } from "@/components/samples/WorkflowSample";
 import type { SampleSlug } from "@/lib/sample-builds";
 import { studioName } from "@/lib/studio";
@@ -27,6 +28,7 @@ export function SampleNotice({ slug, place }: { slug: SampleSlug; place: "sample
 export function SampleExperience({ slug }: { slug: SampleSlug }) {
   if (slug === "assistant") return <AssistantSample />;
   if (slug === "crm") return <CrmSample />;
+  if (slug === "syncnine") return <SocialSample />;
   return <WorkflowSample />;
 }
 
@@ -41,6 +43,11 @@ export const realBuildNotes: Record<SampleSlug, string[]> = {
     "A real CRM is set up around your own stages, lead sources and team.",
     "Leads can arrive from your website form or WhatsApp once those are connected for you. WhatsApp usage is paid separately.",
     "The board, reminders and activity log work the same way, with your team signing in."
+  ],
+  syncnine: [
+    "This sample isn't linked to WhatsApp, Instagram or Facebook, so nothing you do here is sent anywhere.",
+    "A real build links your own WhatsApp number, Instagram account and Facebook Page. What can connect depends on each platform's access, which we confirm before work starts.",
+    "Templates still need Meta's approval, and WhatsApp messaging and API usage are paid separately."
   ],
   workflow: [
     "A real workflow runs on your own rules: the areas you serve, how urgent jobs are handled and who picks them up.",

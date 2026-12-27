@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AssistantData, defaultAssistantData, isAssistantData } from "@/lib/samples/assistant";
 import { type CrmData, defaultCrmData, isCrmData } from "@/lib/samples/crm";
+import { defaultSocialData, isSocialData, type SocialData } from "@/lib/samples/social";
 import { defaultWorkflowData, isWorkflowData, type WorkflowData } from "@/lib/samples/workflow";
 
 /**
@@ -25,8 +26,14 @@ export const workflowStore: SampleStore<WorkflowData> = {
   validate: isWorkflowData
 };
 
+export const socialStore: SampleStore<SocialData> = {
+  key: "automation-showcase:syncnine:v1",
+  make: defaultSocialData,
+  validate: isSocialData
+};
+
 /** Every key the showcase may write, for the privacy notes and the tests. */
-export const sampleStorageKeys = [assistantStore.key, crmStore.key, workflowStore.key];
+export const sampleStorageKeys = [assistantStore.key, crmStore.key, workflowStore.key, socialStore.key];
 
 const changeEvent = "automation-showcase-sample-change";
 

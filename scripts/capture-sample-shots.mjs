@@ -1,11 +1,13 @@
 // Captures the sample builds' card screenshots (assets/work/sample-*-v1.webp, 1600x1000) from a running copy of the
-// site: `npm run dev` (port 3003) or `npm start`. Usage: node scripts/capture-sample-shots.mjs [base URL]
+// site: `npm run dev` (port 3003) or `npm start`. Usage: node scripts/capture-sample-shots.mjs [base URL] [slug...]
+// With slugs, only those samples are captured; without, all of them.
 // Each sample is put in a typical state first (a short chat, the board, one workflow run) in a fresh browser.
 // Recaptured images need a new file name (for example -v2) so old copies aren't served from cache.
 import { writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const base = (process.argv[2] ?? "http://localhost:3003").replace(/\/$/, "");
+const only = process.argv.slice(3);
 const width = 1440;
 const height = 900;
 const scale = 1600 / width;
@@ -16,6 +18,7 @@ const samples = {
     await page.getByRole("button", { name: "How can I pay?" }).click();
   },
   crm: async () => {},
+  syncnine: async () => {},
   workflow: async (page) => {
     await page.getByRole("button", { name: "Send the enquiry" }).click();
     await page.getByText("Open the lead pipeline").waitFor({ timeout: 10_000 });
@@ -24,7 +27,7 @@ const samples = {
 
 const browser = await chromium.launch();
 try {
-  for (const [slug, prepare] of Object.entries(samples)) {
+  for (const [slug, prepare] of Object.entries(samples).filter(([slug]) => only.length === 0 || only.includes(slug))) {
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: "reduce" });
     const page = await context.newPage();
     await page.goto(`${base}/showcase/${slug}`, { waitUntil: "networkidle" });

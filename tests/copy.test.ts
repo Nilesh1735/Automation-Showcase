@@ -3,6 +3,7 @@ import { comparisonPages } from "@/lib/comparison-pages";
 import { sampleBuilds } from "@/lib/sample-builds";
 import { defaultAssistantData } from "@/lib/samples/assistant";
 import { defaultCrmData } from "@/lib/samples/crm";
+import { defaultSocialData } from "@/lib/samples/social";
 import { defaultWorkflowData } from "@/lib/samples/workflow";
 import { showcaseEntries, showcaseSections } from "@/lib/showcase";
 import { studioServices } from "@/lib/studio";
@@ -16,6 +17,7 @@ const visibleText = JSON.stringify({
   comparisonPages,
   assistant: defaultAssistantData(now),
   crm: defaultCrmData(now),
+  social: defaultSocialData(now),
   workflow: defaultWorkflowData(now)
 });
 
@@ -50,5 +52,8 @@ describe("copy rules for the data files", () => {
     const crm = defaultCrmData(now);
     for (const lead of crm.leads) expect(lead.name).toMatch(/^Customer \d+$/);
     for (const chat of defaultAssistantData(now).chats) expect(chat.customer).toMatch(/^Customer \d+$/);
+    for (const contact of defaultSocialData(now).contacts) expect(contact.name).toMatch(/^Customer \d+$/);
+    for (const lead of defaultSocialData(now).leads) expect(lead.name).toMatch(/^(?:Lead \d{3})?$/);
+    for (const member of defaultSocialData(now).team) expect(member.name).toMatch(/^Team member \d+$/);
   });
 });

@@ -1,0 +1,32 @@
+name: Live check
+
+# Every half hour, and by hand from the Actions tab. GitHub emails the owner when a run fails. In a public repository
+# GitHub stops scheduled runs after 60 days without a commit; the Actions tab then shows a button to start them again.
+on:
+  schedule:
+    - cron: "12,42 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: The live sites answer, and quickly
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Ask each site
+        run: node scripts/check-live.mjs

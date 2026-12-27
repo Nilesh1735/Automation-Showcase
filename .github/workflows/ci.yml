@@ -68,6 +68,64 @@ jobs:
       - name: Audit dependencies (high and critical)
         run: npm audit --audit-level=high
 
+  # SyncNine and its Console are apps of their own inside this repository, with their own packages.
+  apps:
+    name: "${{ matrix.app }}: lint, types, tests, build, end-to-end"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [syncnine, syncnine-console]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit and database tests
+        run: npm test
+
+      - name: Check every database query
+        run: npm run check:queries
+
+      - name: Build
+        run: npm run build
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end and accessibility tests (signed out)
+        run: npm run test:e2e
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.app }}
+          path: ${{ matrix.app }}/playwright-report/
+          retention-days: 7
+
+      - name: Audit dependencies (high and critical)
+        run: npm audit --audit-level=high
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest

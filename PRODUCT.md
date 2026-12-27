@@ -27,7 +27,7 @@ Part of AgentNine Studio (agentninestudio.com), "from the team behind AgentNine"
 - **OmniCrew AI** (Our own site, Workflow automation): "A multi-agent system for automating web research and lead discovery." Live at https://omnicrew-ai.vercel.app/.
 - **LumanGuide** (Our own site, AI assistants): "A document-guidance application that uses retrieval to help people find relevant information." Live at https://lumanguide-app.streamlit.app/.
   - Checked 3 December 2026: it opens on a log-in panel with no guest mode, so its card keeps "Try it live ↗" and adds "Sign-in needed. Ask us on WhatsApp for access." The Streamlit app sleeps when idle, and on that day it also showed "Can't reach the backend" for its API on Render.
-- **Sample builds** (one made-up home-repair and AC service business): Service chat assistant (AI assistants), Lead pipeline (CRM and lead follow-up), Enquiry workflow (Workflow automation). Neutral names (Customer 1, Lead 004), no prices.
+- **Sample builds** (one made-up home-repair and AC service business): Service chat assistant (AI assistants), Lead pipeline and SyncNine (CRM and lead follow-up), Enquiry workflow (Workflow automation). Neutral names (Customer 1, Lead 004), no prices.
 - No testimonials, client names, user counts, prices or results. Do not invent them.
 - Screenshots of the two tools are the team's own captures from the Studio site (`Nilesh1735/testans`, `public/work/*-v2.webp`).
 
@@ -66,6 +66,7 @@ Google Analytics and the Meta Pixel, with the Studio site's IDs, load only after
 | ---------------------------------- | --------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `automation-showcase:assistant:v1` | The visitor's localStorage  | After they open the Service chat assistant                        | The sample chat, approved answers and settings. Never sent anywhere. Reset clears it.          |
 | `automation-showcase:crm:v1`       | The visitor's localStorage  | After they open the Lead pipeline (or a workflow run adds a lead) | The sample leads, team, settings and activity. Never sent anywhere. Reset clears it.           |
+| `automation-showcase:syncnine:v1`  | The visitor's localStorage  | After they open SyncNine                                          | The sample chats, leads, rules, posts and settings. Never sent anywhere. Reset clears it.      |
 | `automation-showcase:workflow:v1`  | The visitor's localStorage  | After they open the Enquiry workflow                              | The sample rules and run history. Never sent anywhere. Reset clears it.                        |
 | `a9-consent`                       | The visitor's localStorage  | After they choose Accept or No thanks on the cookie message       | `granted` or `denied`. "Cookie choices" in the footer asks again.                              |
 | Google Analytics and Meta cookies  | The visitor's browser       | Only after Accept                                                 | Set by Google and Meta. Covered by the Studio's privacy notice.                                |

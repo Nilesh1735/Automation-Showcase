@@ -66,17 +66,18 @@ Labels, one per card:
 
 ## The sample builds
 
-Three in-browser builds for one made-up home-repair and AC service business, at `/showcase/<slug>`:
+Four in-browser builds for one made-up home-repair and AC service business, at `/showcase/<slug>`:
 
 - **Service chat assistant** (`assistant`): a chat that answers from 12 approved answers, with quick replies, and hands over to the team when asked or when it has no approved answer.
 - **Lead pipeline** (`crm`): leads move through New, Contacted, Visit booked, Won or Lost with buttons; sources Website form and WhatsApp; follow-up reminders; a form to add leads.
+- **SyncNine** (`syncnine`): WhatsApp, Instagram and Facebook chats and comments in one inbox, with keyword auto-replies, WhatsApp templates, campaigns, forms (flows), opening hours and an away message, plus posts to Instagram and Facebook from one form and a content calendar. Leads come in from completed forms, keyword rules, lead links with QR codes, ads that open WhatsApp and the team, and move through five stages with follow-up dates (`lib/samples/social-leads.ts`). Brand collabs invites up to three accounts to an Instagram post and answers invites from others (`lib/samples/social-collabs.ts`). After 24 hours without a customer message, only an approved WhatsApp template can be sent.
 - **Enquiry workflow** (`workflow`): an enquiry runs through capture, an area and urgency check, a CRM entry and a scheduled follow-up, with a log. Its leads land in the lead pipeline.
 
-The logic is in `lib/samples/` and the screens in `components/samples/`. Data uses neutral names (Customer 1, Lead 004), no prices, and lives in the visitor's own browser under `automation-showcase:assistant:v1`, `automation-showcase:crm:v1` and `automation-showcase:workflow:v1`. Each build has a Reset button. Damaged or old data is replaced with the starting data; if the browser blocks storage, the build still works and says changes won't be kept.
+The logic is in `lib/samples/` and the screens in `components/samples/`. Data uses neutral names (Customer 1, Lead 004), no prices, and lives in the visitor's own browser under `automation-showcase:assistant:v1`, `automation-showcase:crm:v1`, `automation-showcase:syncnine:v1` and `automation-showcase:workflow:v1`. Each build has a Reset button. Damaged or old data is replaced with the starting data; if the browser blocks storage, the build still works and says changes won't be kept.
 
 ### Sample admins
 
-Each sample build has an admin at `/showcase/<slug>/admin/panel` (assistant: inbox, approved answers, settings; lead pipeline: settings, team, activity; workflow: rules, run history). Admin edits change the sample in the same browser.
+Each sample build has an admin at `/showcase/<slug>/admin/panel` (assistant: inbox, approved answers, settings; lead pipeline: settings, team, activity; SyncNine: team, saved replies, activity; workflow: rules, run history). Admin edits change the sample in the same browser.
 
 Pages Functions guard them (`functions/`):
 
@@ -119,7 +120,7 @@ The folder is a squashed copy of the standalone TableNine repo. Update it with `
 
 ### SyncNine (`syncnine/`) and SyncNine Console (`syncnine-console/`)
 
-SyncNine, the Instagram, Facebook and WhatsApp inbox, and SyncNine Console, its subscriptions and UPI billing panel, are two more separate Next.js apps, each with its own packages, Supabase project and Cloudflare Worker. The showcase's typecheck and lint skip both folders. SyncNine runs as the Worker `syncnine` at `syncnine.automation.agentninestudio.com`; the console as `syncnine-console` at `console.automation.agentninestudio.com`. Setup, settings and secrets are in [syncnine/README.md](syncnine/README.md) and [syncnine-console/README.md](syncnine-console/README.md).
+SyncNine, the Instagram, Facebook and WhatsApp inbox with leads and brand collabs, and SyncNine Console, its subscriptions and UPI billing panel, are two more separate Next.js apps, each with its own packages, Supabase project and Cloudflare Worker. The showcase's typecheck and lint skip both folders. SyncNine runs as the Worker `syncnine` at `syncnine.automation.agentninestudio.com`; the console as `syncnine-console` at `console.automation.agentninestudio.com`. Setup, settings and secrets are in [syncnine/README.md](syncnine/README.md) and [syncnine-console/README.md](syncnine-console/README.md).
 
 No Cloudflare build is connected to these folders, so merging here does not redeploy them. Both are deployed with wrangler from their standalone folders.
 

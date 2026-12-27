@@ -12,14 +12,13 @@ export function SampleAdminSignIn({ slug, sampleName, whatsAppUrl }: { slug: str
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function signIn(details: FormData) {
     setPending(true);
     setMessage("");
     try {
       const response = await fetch("/api/sample-admin/sign-in", {
         method: "POST",
-        body: new FormData(event.currentTarget),
+        body: details,
         credentials: "same-origin"
       });
       const result = (await response.json().catch(() => null)) as { ok: boolean; next?: string; message?: string } | null;
@@ -34,6 +33,13 @@ export function SampleAdminSignIn({ slug, sampleName, whatsAppUrl }: { slug: str
     setPending(false);
   }
 
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void signIn(new FormData(event.currentTarget));
+  }
+
+  // `action` is for a sign-in pressed before the page was ready: React holds it until then, so the password never
+  // goes into the address bar.
   return (
     <section className="anc-signin" aria-labelledby="signin-title">
       <div className="anc-signin-card">
@@ -45,7 +51,7 @@ export function SampleAdminSignIn({ slug, sampleName, whatsAppUrl }: { slug: str
           </a>
           .
         </p>
-        <form className="anc-signin-form" onSubmit={signIn}>
+        <form className="anc-signin-form" action={signIn} onSubmit={onSubmit}>
           <input type="hidden" name="slug" value={slug} />
           <label htmlFor="sample-admin-id">Admin ID</label>
           <input id="sample-admin-id" name="username" autoComplete="username" required />
