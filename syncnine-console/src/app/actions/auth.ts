@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { supabaseUrl } from "@/lib/env";
 import { done, type FormState, failed, field } from "@/lib/forms";
 import { limitMessage } from "@/lib/limiter";
+import { logProblem } from "@/lib/problem";
 import { requireStaff, takeSignInHit } from "@/lib/staff";
 import { readStaffSession } from "@/lib/staff-session";
 import { passwordCheckClient, staffClient } from "@/lib/supabase/server";
@@ -23,7 +24,7 @@ export async function signInAction(_state: FormState, form: FormData): Promise<F
   if (error) {
     if (error.status === 400 || error.code === "invalid_credentials")
       return failed("That email and password don't match.");
-    console.error(`SyncNine Console: sign-in failed (status ${error.status ?? "none"}, ${error.code ?? error.name})`);
+    logProblem("sign-in failed", { status: error.status, code: error.code ?? error.name });
     return failed("Sign-in isn't working right now. Please try again in a minute.");
   }
   await pass.release();

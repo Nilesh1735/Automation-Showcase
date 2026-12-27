@@ -28,13 +28,17 @@ alter default privileges in schema public grant all on functions to anon, authen
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 `;
 
-/** A Postgres (PGlite, in WebAssembly) with every migration in supabase/migrations applied in order. */
-export async function migratedDatabase() {
-  const db = await PGlite.create({ extensions: { pgcrypto } });
-  await db.exec(supabaseStandIns);
+/**
+ * A Postgres (PGlite, in WebAssembly) with every migration in supabase/migrations applied in order. To test a
+ * migration on existing data, stop `before` it, add the data, then run the rest `from` it `into` the same database.
+ */
+export async function migratedDatabase(part: { before?: string; from?: string; into?: PGlite } = {}) {
+  const db = part.into ?? (await PGlite.create({ extensions: { pgcrypto } }));
+  if (!part.into) await db.exec(supabaseStandIns);
   const folder = join(process.cwd(), "supabase", "migrations");
   for (const file of readdirSync(folder)
     .filter((name) => name.endsWith(".sql"))
+    .filter((name) => (!part.before || name < part.before) && (!part.from || name >= part.from))
     .sort()) {
     await db.exec(readFileSync(join(folder, file), "utf8"));
   }

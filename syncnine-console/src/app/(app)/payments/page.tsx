@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { type PaymentWithClient, PaymentTable } from "@/components/PaymentRows";
+import { PaymentTable, type PaymentWithClient } from "@/components/PaymentRows";
 import { Empty, param, Stats, ViewHead } from "@/components/ui";
+import { mustAnswer } from "@/lib/answers";
 import { type InvoiceStatus, rupees } from "@/lib/billing";
 import { invoiceColumns } from "@/lib/console";
 import { requireStaff } from "@/lib/staff";
@@ -29,7 +30,7 @@ export default async function Page(props: PageProps<"/payments">) {
   const show = filters.find(([id]) => id === param(query.show)) ?? filters[0];
   const supabase = await staffClient();
   const now = new Date();
-  const [{ data }, { data: monthData }] = await Promise.all([
+  const [{ data, error }, { data: monthData, error: monthError }] = await Promise.all([
     supabase
       .from("invoices")
       .select(`${invoiceColumns}, clients(name)`)
@@ -38,6 +39,7 @@ export default async function Page(props: PageProps<"/payments">) {
       .limit(200),
     supabase.from("invoices").select("amount_paise").eq("status", "paid").gte("paid_at", monthStart(now)).limit(5000)
   ]);
+  mustAnswer({ error }, { error: monthError });
   const rows = ((data ?? []) as unknown as PaymentWithClient[]).sort((a, b) => order[a.status] - order[b.status]);
   const received = (monthData ?? []).reduce((sum, row) => sum + Number(row.amount_paise), 0);
 
@@ -76,6 +78,9 @@ export default async function Page(props: PageProps<"/payments">) {
           </Empty>
         ) : (
           <PaymentTable rows={rows} label="Payments" />
+        )}
+        {rows.length >= 200 && (
+          <p className="anc-field-help">Showing the newest 200. Older ones are on each client&apos;s page.</p>
         )}
       </section>
     </div>

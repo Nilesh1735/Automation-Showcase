@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { cycleNames, dateLabel } from "@/lib/billing";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
+import { logProblem } from "@/lib/problem";
 import { requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 
@@ -25,7 +26,7 @@ export async function newPaymentLinkAction(_state: FormState, form: FormData): P
       return failed(`Set the ${cycle} price in Settings first.`);
     }
     if (error.message.includes("client cancelled")) return failed("Reopen this client first.");
-    console.error(`SyncNine Console: a payment link couldn't be made (${error.code})`);
+    logProblem("a payment link couldn't be made", { code: error.code });
     return failed();
   }
   refresh();
@@ -41,7 +42,7 @@ export async function markPaidAction(_state: FormState, form: FormData): Promise
   const { data, error } = await supabase.rpc("mark_invoice_paid", { p_invoice: id });
   if (error) {
     if (error.message.includes("invoice cancelled")) return failed("This link was cancelled, so it can't be paid.");
-    console.error(`SyncNine Console: a payment couldn't be marked paid (${error.code})`);
+    logProblem("a payment couldn't be marked paid", { code: error.code });
     return failed();
   }
   refresh();

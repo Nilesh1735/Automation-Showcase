@@ -8,9 +8,11 @@ import { ClientFields } from "@/components/ClientFields";
 import { CopyText } from "@/components/CopyText";
 import { LicenceKey } from "@/components/LicenceKey";
 import { Empty, Notice, Pill, ViewHead, when } from "@/components/ui";
+import { mustAnswer } from "@/lib/answers";
 import {
   cycleNames,
   dateLabel,
+  discountNote,
   invoiceNumber,
   invoiceStatusNames,
   paymentMessage,
@@ -26,6 +28,8 @@ import {
   getSettings,
   type InvoiceRow,
   invoiceColumns,
+  listPriceFor,
+  offerPlacesUsed,
   priceFor,
   timeZone
 } from "@/lib/console";
@@ -50,15 +54,17 @@ const eventNames: Record<string, string> = {
   resumed: "Resumed",
   cancelled: "Subscription cancelled",
   reopened: "Subscription reopened",
-  key_made: "New licence key made"
+  key_made: "New licence key made",
+  offer_given: "Offer given",
+  offer_ended: "Offer ended"
 };
 
 export default async function Page(props: PageProps<"/clients/[id]">) {
   await requireStaff();
   const { id } = await props.params;
   if (!isUuid(id)) notFound();
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: clientData }, { data: invoiceData }, { data: eventData }] = await Promise.all([
+  const [settings, supabase, used] = await Promise.all([getSettings(), staffClient(), offerPlacesUsed()]);
+  const [clientAnswer, invoiceAnswer, eventAnswer] = await Promise.all([
     supabase.from("client_overview").select(clientColumns).eq("id", id).maybeSingle(),
     supabase
       .from("invoices")
@@ -73,10 +79,11 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
       .order("created_at", { ascending: false })
       .limit(40)
   ]);
-  if (!clientData) notFound();
-  const client = clientData as ClientRow;
-  const invoices = (invoiceData ?? []) as InvoiceRow[];
-  const events = (eventData ?? []) as unknown as {
+  mustAnswer(clientAnswer, invoiceAnswer, eventAnswer);
+  if (!clientAnswer.data) notFound();
+  const client = clientAnswer.data as ClientRow;
+  const invoices = (invoiceAnswer.data ?? []) as InvoiceRow[];
+  const events = (eventAnswer.data ?? []) as unknown as {
     id: number;
     kind: string;
     detail: string;
@@ -86,7 +93,9 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
   const waiting = invoices.find((item) => item.status === "open" || item.status === "client_says_paid");
   const site = siteUrl();
   const link = waiting ? payUrl(site, waiting.id, waiting.access_key) : "";
-  const price = priceFor(settings, client.cycle);
+  const price = priceFor(settings, client);
+  const listPrice = listPriceFor(settings, client.cycle);
+  const discount = client.offer && listPrice !== null ? discountNote(listPrice, settings.offer_percent) : "";
   const cancelled = client.status === "cancelled";
   const now = new Date();
   const pausesAfter = client.covered_until
@@ -99,7 +108,7 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
     <div className="anc-social-view">
       <ViewHead
         title={client.name}
-        text={`${settings.plan_name} plan, billed ${cycleNames[client.cycle].toLowerCase()}${price === null ? "" : ` at ${rupees(price)}`}.`}
+        text={`${settings.plan_name} plan, billed ${cycleNames[client.cycle].toLowerCase()}${price === null ? "" : ` at ${rupees(price)}${discount ? ` (${discount})` : ""}`}.`}
         actions={<Pill tone={statusTone(client.status)}>{statusNames[client.status]}</Pill>}
       />
       <p>
@@ -127,6 +136,8 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                   </Pill>
                 </p>
                 <p className="anc-field-help">
+                  {waiting.discount_percent > 0 &&
+                    `${discountNote(waiting.list_price_paise, waiting.discount_percent)}. `}
                   For {dateLabel(waiting.period_start)} to {dateLabel(waiting.period_end)}. Marking it paid sets the
                   period from that day, so a late payment doesn&apos;t lose days.
                   {waiting.utr &&
@@ -142,6 +153,7 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                         clientName: client.contact_name || client.name,
                         planName: settings.plan_name,
                         amountPaise: waiting.amount_paise,
+                        discount: discountNote(waiting.list_price_paise, waiting.discount_percent),
                         periodStart: waiting.period_start,
                         periodEnd: waiting.period_end,
                         link
@@ -182,8 +194,8 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                 <p className="anc-field-help">
                   For the next {client.cycle === "yearly" ? "year" : "month"}
                   {client.covered_until ? `, after ${dateLabel(client.covered_until)}` : ""}
-                  {price === null ? "" : `, ${rupees(price)}`}. The client scans a UPI QR on the link and pays{" "}
-                  {settings.upi_id}.
+                  {price === null ? "" : `, ${rupees(price)}${discount ? ` (${discount})` : ""}`}. The client scans a
+                  UPI QR on the link and pays {settings.upi_id}.
                 </p>
               </ActionForm>
             )}
@@ -241,7 +253,7 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                 confirm={
                   cancelled
                     ? undefined
-                    : `Cancel ${client.name}'s subscription? Their copy stops sending, and any waiting payment link is cancelled.`
+                    : `Cancel ${client.name}'s subscription? Their copy stops sending, and any waiting payment link is cancelled.${client.offer ? " They also lose their place in the offer." : ""}`
                 }
               >
                 <input type="hidden" name="client" value={client.id} />
@@ -265,7 +277,10 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
             <h2 id="details">Details</h2>
             <ActionForm action={saveClientAction} submit="Save details">
               <input type="hidden" name="client" value={client.id} />
-              <ClientFields client={client} />
+              <ClientFields
+                client={client}
+                offer={{ percent: settings.offer_percent, places: settings.offer_places, used }}
+              />
             </ActionForm>
           </section>
         </div>
@@ -298,7 +313,14 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                     <td>
                       {dateLabel(item.period_start)} to {dateLabel(item.period_end)}
                     </td>
-                    <td>{rupees(item.amount_paise)}</td>
+                    <td>
+                      {rupees(item.amount_paise)}
+                      {item.discount_percent > 0 && (
+                        <span className="anc-table-sub">
+                          {discountNote(item.list_price_paise, item.discount_percent)}
+                        </span>
+                      )}
+                    </td>
                     <td>
                       <Pill
                         tone={item.status === "paid" ? "ink" : item.status === "client_says_paid" ? "red" : "plain"}

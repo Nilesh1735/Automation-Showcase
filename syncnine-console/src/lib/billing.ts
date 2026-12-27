@@ -57,6 +57,15 @@ export function parseRupees(text: string) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
+/** A price after the offer, rounded down to a whole rupee: ₹3,499 at 20% off is ₹2,799. As offer_price in the database. */
+export function offerPrice(paise: number, percent: number) {
+  return percent === 0 ? paise : Math.max(100, Math.floor((paise * (100 - percent)) / 10000) * 100);
+}
+
+/** "20% off ₹3,499" for a discounted link, or nothing at full price. */
+export const discountNote = (listPaise: number, percent: number) =>
+  percent > 0 ? `${percent}% off ${rupees(listPaise)}` : "";
+
 /** 12345 paise → "123.45", with integer maths so no rounding creeps in (as TableNine). */
 export function upiAmount(paise: number) {
   const whole = Math.max(0, Math.round(paise));
@@ -127,6 +136,7 @@ export function paymentMessage({
   clientName,
   planName,
   amountPaise,
+  discount = "",
   periodStart,
   periodEnd,
   link
@@ -134,13 +144,15 @@ export function paymentMessage({
   clientName: string;
   planName: string;
   amountPaise: number;
+  /** From discountNote, so the client sees what the offer saves them. */
+  discount?: string;
   periodStart: string;
   periodEnd: string;
   link: string;
 }) {
   return [
     `Hi ${clientName},`,
-    `Your SyncNine ${planName} plan for ${dateLabel(periodStart)} to ${dateLabel(periodEnd)} is ${rupees(amountPaise)}.`,
+    `Your SyncNine ${planName} plan for ${dateLabel(periodStart)} to ${dateLabel(periodEnd)} is ${rupees(amountPaise)}${discount ? ` (${discount})` : ""}.`,
     `Pay by UPI here: ${link}`,
     "Thank you."
   ].join("\n");

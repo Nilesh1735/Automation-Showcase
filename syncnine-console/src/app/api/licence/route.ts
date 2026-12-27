@@ -1,6 +1,7 @@
 import { siteUrl } from "@/lib/env";
 import { bearerKey, licenceAnswer, sha256Hex } from "@/lib/licence";
 import { memoryGate, visitorIp } from "@/lib/limiter";
+import { logProblem } from "@/lib/problem";
 import { serviceClient } from "@/lib/supabase/server";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -17,13 +18,13 @@ export async function GET(request: Request) {
   if (ip && !memoryGate("licence", ip, 60)) return json({ error: "too many checks, try again in a minute" }, 429);
   const { data, error } = await serviceClient().rpc("licence_status", { p_hash: await sha256Hex(key) });
   if (error) {
-    console.error(`SyncNine Console: a licence check failed (${error.code})`);
+    logProblem("a licence check failed", { code: error.code });
     return json({ error: "try again later" }, 503);
   }
   if (data === null) return json({ error: "licence key needed" }, 401);
   const answer = licenceAnswer(data, siteUrl());
   if (!answer) {
-    console.error("SyncNine Console: a licence check got an unexpected row");
+    logProblem("a licence check got an unexpected row");
     return json({ error: "try again later" }, 503);
   }
   return json(answer);

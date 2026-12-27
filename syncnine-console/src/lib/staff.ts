@@ -36,11 +36,13 @@ export const requireStaff = cache(async (): Promise<StaffMember> => {
   const claims = await verifiedStaffClaims(supabase);
   const userId = claims?.sub;
   if (!userId) redirect("/login");
-  const { data: staff } = await supabase
+  const { data: staff, error } = await supabase
     .from("staff")
     .select("user_id, name, role")
     .eq("user_id", userId)
     .maybeSingle();
+  // A database that doesn't answer isn't "not on the team": the error page offers another try.
+  if (error) throw new Error(`The staff table couldn't be read (${error.message}).`);
   if (!staff) redirect("/login?reason=not-staff");
   return { userId, name: staff.name, role: staff.role as StaffRole, email: String(claims?.email ?? "") };
 });

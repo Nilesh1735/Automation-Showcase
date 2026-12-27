@@ -4,8 +4,9 @@ import { addClientAction } from "@/app/actions/clients";
 import { ActionForm } from "@/components/ActionForm";
 import { ClientFields } from "@/components/ClientFields";
 import { Empty, Pill, param, ViewHead, when } from "@/components/ui";
+import { mustAnswer } from "@/lib/answers";
 import { cycleNames, dateLabel, type SubscriptionStatus, statusNames, statusTone } from "@/lib/billing";
-import { type ClientRow, clientColumns, timeZone } from "@/lib/console";
+import { type ClientRow, clientColumns, getSettings, offerPlacesUsed, timeZone } from "@/lib/console";
 import { requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 
@@ -30,7 +31,8 @@ export default async function Page(props: PageProps<"/clients">) {
   let request = supabase.from("client_overview").select(clientColumns).order("name").limit(500);
   if (show?.[2].length) request = request.in("status", show[2]);
   if (search) request = request.ilike("name", `%${search.replace(/[\\%_]/g, (match) => `\\${match}`)}%`);
-  const { data } = await request;
+  const [{ data, error }, settings, used] = await Promise.all([request, getSettings(), offerPlacesUsed()]);
+  mustAnswer({ error });
   const clients = (data ?? []) as ClientRow[];
   const now = new Date();
   const linkFor = (id: string) => {
@@ -113,7 +115,10 @@ export default async function Page(props: PageProps<"/clients">) {
                     <td>
                       <Pill tone={statusTone(item.status)}>{statusNames[item.status]}</Pill>
                     </td>
-                    <td>{cycleNames[item.cycle]}</td>
+                    <td>
+                      {cycleNames[item.cycle]}
+                      {item.offer && <span className="anc-table-sub">{settings.offer_percent}% off</span>}
+                    </td>
                     <td>{dateLabel(item.covered_until) || "Not paid yet"}</td>
                     <td>{item.last_paid_at ? when(item.last_paid_at, timeZone, now) : "None yet"}</td>
                     <td>
@@ -129,6 +134,7 @@ export default async function Page(props: PageProps<"/clients">) {
             </table>
           </div>
         )}
+        {clients.length >= 500 && <p className="anc-field-help">Showing the first 500. Search to find the others.</p>}
       </section>
       <section className="anc-box" aria-labelledby="add-client">
         <h2 id="add-client">Add a client</h2>
@@ -137,7 +143,7 @@ export default async function Page(props: PageProps<"/clients">) {
           end date; leave it empty to start from the first payment.
         </p>
         <ActionForm action={addClientAction} submit="Add client" busy="Adding...">
-          <ClientFields />
+          <ClientFields offer={{ percent: settings.offer_percent, places: settings.offer_places, used }} />
         </ActionForm>
       </section>
     </div>

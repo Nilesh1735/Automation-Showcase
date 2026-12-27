@@ -1,5 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { offerPrice } from "@/lib/billing";
 import { migratedDatabase } from "./support/database";
 
 const owner = "00000000-0000-4000-8000-000000000001";
@@ -9,6 +10,7 @@ const hash = "a".repeat(64);
 
 let db: PGlite;
 let today = "";
+let started: Record<string, unknown> | undefined;
 
 type Outcome = { ok: boolean; rows: Record<string, unknown>[]; affected: number; error: string };
 
@@ -48,6 +50,13 @@ beforeAll(async () => {
     insert into auth.users (id) values ('${owner}'), ('${admin}'), ('${stranger}');
     insert into public.staff (user_id, name, role) values ('${owner}', 'Owner', 'owner'), ('${admin}', 'Admin', 'admin');
   `);
+  // The billing tests start from a console with no prices yet. The offer's tests set theirs.
+  started = (
+    await db.query<Record<string, unknown>>(
+      "select monthly_price_paise, yearly_price_paise, offer_percent, offer_places from public.settings"
+    )
+  ).rows[0];
+  await db.exec("update public.settings set monthly_price_paise = null");
   today = dateText((await db.query<{ d: unknown }>("select public.business_today() as d")).rows[0]?.d);
 }, 60_000);
 
@@ -216,6 +225,144 @@ describe("billing flow", () => {
       expect(dateText(row.rows[0]?.period_start)).toBe(today);
     });
   });
+});
+
+describe("launch offer", () => {
+  const add = (name: string, offer = true, cycle = "monthly") =>
+    attempt("insert into public.clients (name, offer, cycle) values ($1, $2, $3) returning id", [name, offer, cycle]);
+  const used = async () =>
+    Number((await db.query<{ n: number }>("select count(*)::int as n from public.clients where offer")).rows[0]?.n);
+  const kinds = async (client: string) =>
+    (await attempt("select kind, detail from public.events where client_id = $1 order by id", [client])).rows;
+  let first = "";
+
+  it("starts at 3,499 a month with 20% off for 20 clients", () => {
+    expect(started).toEqual({
+      monthly_price_paise: 349900,
+      yearly_price_paise: null,
+      offer_percent: 20,
+      offer_places: 20
+    });
+  });
+
+  it("charges a client on the offer 2,799 and keeps the full price on the link", async () => {
+    await db.exec("update public.settings set monthly_price_paise = 349900");
+    await as("authenticated", admin, async () => {
+      first = String((await add("Offer 1")).rows[0]?.id);
+      const link = await attempt("select public.create_invoice($1) as id", [first]);
+      const row = await attempt(
+        "select amount_paise, list_price_paise, discount_percent, access_key from public.invoices where id = $1",
+        [link.rows[0]?.id]
+      );
+      expect(row.rows[0]).toMatchObject({ amount_paise: 279900, list_price_paise: 349900, discount_percent: 20 });
+      const full = String((await add("Full price", false)).rows[0]?.id);
+      const fullLink = await attempt("select public.create_invoice($1) as id", [full]);
+      const fullRow = await attempt(
+        "select amount_paise, list_price_paise, discount_percent from public.invoices where id = $1",
+        [fullLink.rows[0]?.id]
+      );
+      expect(fullRow.rows[0]).toEqual({ amount_paise: 349900, list_price_paise: 349900, discount_percent: 0 });
+      await db.exec("reset role; set role service_role");
+      const page = await attempt("select public.invoice_for_payment($1, $2) as p", [
+        link.rows[0]?.id,
+        row.rows[0]?.access_key
+      ]);
+      expect(page.rows[0]?.p).toMatchObject({ amount_paise: 279900, list_price_paise: 349900, discount_percent: 20 });
+    });
+  });
+
+  it("rounds like the app does", async () => {
+    for (const [price, percent] of [
+      [349900, 20],
+      [99950, 10],
+      [100, 90],
+      [100000000, 33],
+      [349900, 0]
+    ] as const) {
+      const row = await db.query<{ p: number }>("select public.offer_price($1, $2) as p", [price, percent]);
+      expect(row.rows[0]?.p, `${price} at ${percent}%`).toBe(offerPrice(price, percent));
+    }
+  });
+
+  it("is for monthly billing only", async () => {
+    await as("authenticated", admin, async () => {
+      expect((await add("Yearly", true, "yearly")).error).toContain("clients_offer_is_monthly");
+      expect((await attempt("update public.clients set cycle = 'yearly' where id = $1", [first])).ok).toBe(false);
+    });
+  });
+
+  it("gives 20 places and refuses the 21st client, new or old", async () => {
+    await as("authenticated", admin, async () => {
+      for (let number = 2; number <= 20; number += 1) {
+        const added = await add(`Offer ${number}`);
+        expect(added.error, `Offer ${number}`).toBe("");
+      }
+      expect((await add("Offer 21")).error).toContain("no places left");
+      const later = String((await add("Offer 21", false)).rows[0]?.id);
+      expect((await attempt("update public.clients set offer = true where id = $1", [later])).error).toContain(
+        "no places left"
+      );
+      // Saving someone who already has a place still works.
+      expect((await attempt("update public.clients set offer = true, notes = 'x' where id = $1", [first])).error).toBe(
+        ""
+      );
+    });
+    expect(await used()).toBe(20);
+  });
+
+  it("opens a place when a client cancels, and reopening doesn't take it back", async () => {
+    await as("authenticated", admin, async () => {
+      await attempt("update public.clients set cancelled_at = now() where id = $1", [first]);
+      expect(await used()).toBe(19);
+      expect((await kinds(first)).at(-1)).toEqual({ kind: "offer_ended", detail: "" });
+      expect((await add("Next client")).error).toBe("");
+      const back = await attempt("update public.clients set cancelled_at = null where id = $1 returning offer", [
+        first
+      ]);
+      expect(back.rows[0]?.offer).toBe(false);
+      expect((await attempt("update public.clients set offer = true where id = $1", [first])).ok).toBe(false);
+    });
+    expect(await used()).toBe(20);
+  });
+
+  it("lets the owner add places or stop the offer without taking it from anyone", async () => {
+    await as("authenticated", admin, async () => {
+      expect((await attempt("update public.settings set offer_places = 50")).affected).toBe(0);
+    });
+    await as("authenticated", owner, async () => {
+      expect((await attempt("update public.settings set offer_places = 21")).affected).toBe(1);
+      expect((await attempt("update public.clients set offer = true where id = $1", [first])).error).toBe("");
+      expect((await kinds(first)).at(-1)).toEqual({ kind: "offer_given", detail: "20% off" });
+      expect((await attempt("update public.settings set offer_places = 0")).affected).toBe(1);
+      expect((await add("Too late")).error).toContain("no places left");
+      expect((await attempt("update public.settings set offer_percent = 0")).ok).toBe(false);
+    });
+    expect(await used()).toBe(21);
+  });
+
+  it("shows the offer in the client list", async () => {
+    await as("authenticated", admin, async () => {
+      expect((await attempt("select offer from public.client_overview where id = $1", [first])).rows[0]?.offer).toBe(
+        true
+      );
+    });
+  });
+
+  it("upgrades a console in use: prices, clients and payments stay as they were", async () => {
+    const old = await migratedDatabase({ before: "20261227000001" });
+    await old.exec(`
+      update public.settings set monthly_price_paise = 99900;
+      insert into public.clients (name) values ('Customer 1');
+      select public.create_invoice((select id from public.clients));
+    `);
+    await migratedDatabase({ from: "20261227000001", into: old });
+    const settings = await old.query("select monthly_price_paise, offer_percent, offer_places from public.settings");
+    expect(settings.rows).toEqual([{ monthly_price_paise: 99900, offer_percent: 20, offer_places: 20 }]);
+    const invoices = await old.query("select amount_paise, list_price_paise, discount_percent from public.invoices");
+    expect(invoices.rows).toEqual([{ amount_paise: 99900, list_price_paise: 99900, discount_percent: 0 }]);
+    expect((await old.query("select offer from public.client_overview")).rows).toEqual([{ offer: false }]);
+    await old.close();
+  }, 60_000);
 });
 
 describe("access", () => {

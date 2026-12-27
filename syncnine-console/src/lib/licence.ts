@@ -1,5 +1,5 @@
-import { randomToken } from "@/lib/crypto";
 import { payUrl, type SubscriptionStatus } from "@/lib/billing";
+import { randomToken } from "@/lib/crypto";
 
 /**
  * Licence keys connect a client's SyncNine copy to the console. The console keeps only the key's SHA-256, so the key

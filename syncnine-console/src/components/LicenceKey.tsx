@@ -18,16 +18,18 @@ export function LicenceKey({
   hasKey: boolean;
 }) {
   const [state, run, pending] = useActionState(action, { error: "" });
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitted = (data: FormData) => {
     if (pending) return;
     if (
       (hasKey || state.key) &&
       !window.confirm("Make a new key? The old key stops working until the copy has the new one.")
     )
       return;
-    const data = new FormData(event.currentTarget);
     startTransition(() => run(data));
+  };
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitted(new FormData(event.currentTarget));
   };
   return (
     <div className="anc-fields">
@@ -41,7 +43,7 @@ export function LicenceKey({
           <CopyText label="Command" value="npx wrangler secret put LICENSE_KEY" />
         </>
       )}
-      <form onSubmit={onSubmit} aria-busy={pending}>
+      <form action={submitted} onSubmit={onSubmit} aria-busy={pending}>
         <input type="hidden" name="client" value={clientId} />
         <div className="anc-form-actions">
           <button

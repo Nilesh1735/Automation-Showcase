@@ -3,8 +3,8 @@ import { changePasswordAction } from "@/app/actions/auth";
 import { saveSettingsAction } from "@/app/actions/settings";
 import { ActionForm } from "@/components/ActionForm";
 import { ViewHead } from "@/components/ui";
-import { upiAmount } from "@/lib/billing";
-import { getSettings } from "@/lib/console";
+import { offerPrice, rupees, upiAmount } from "@/lib/billing";
+import { getSettings, offerPlacesUsed } from "@/lib/console";
 import { requireStaff } from "@/lib/staff";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -13,7 +13,8 @@ const price = (paise: number | null) => (paise === null ? "" : upiAmount(paise).
 
 export default async function Page() {
   const staff = await requireStaff();
-  const settings = await getSettings();
+  const [settings, used] = await Promise.all([getSettings(), offerPlacesUsed()]);
+  const monthly = settings.monthly_price_paise;
   const owner = staff.role === "owner";
   return (
     <div className="anc-social-view">
@@ -51,6 +52,33 @@ export default async function Page() {
               />
               <p id="price-help" className="anc-field-help">
                 Leave a price empty to make no links for that billing. A changed price applies to new links only.
+              </p>
+              <label htmlFor="offer-percent">Offer: percent off the monthly price</label>
+              <input
+                id="offer-percent"
+                name="offer_percent"
+                inputMode="numeric"
+                maxLength={2}
+                required
+                defaultValue={settings.offer_percent}
+                aria-describedby="offer-help"
+              />
+              <label htmlFor="offer-places">Offer: number of clients who can have it</label>
+              <input
+                id="offer-places"
+                name="offer_places"
+                inputMode="numeric"
+                maxLength={4}
+                required
+                defaultValue={settings.offer_places}
+                aria-describedby="offer-help"
+              />
+              <p id="offer-help" className="anc-field-help">
+                {used} of {settings.offer_places} places used.
+                {monthly !== null &&
+                  ` ${rupees(monthly)} a month becomes ${rupees(offerPrice(monthly, settings.offer_percent))}.`}{" "}
+                Tick the offer on a client&apos;s page. They keep it until their subscription is cancelled. A changed
+                percent applies to all of them from their next link. 0 places stops giving it to new clients.
               </p>
               <label htmlFor="upi-id">UPI ID payments go to</label>
               <input

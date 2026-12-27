@@ -9,6 +9,8 @@ export type PaymentView = {
   number: number;
   status: InvoiceStatus;
   amount_paise: number;
+  list_price_paise: number;
+  discount_percent: number;
   cycle: Cycle;
   period_start: string;
   period_end: string;
