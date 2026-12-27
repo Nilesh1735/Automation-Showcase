@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { PostList, type PostListRow } from "@/components/PostList";
 import { param, ViewHead } from "@/components/ui";
+import { mustAnswer } from "@/lib/answers";
 import { dateKey, monthGrid, parseMonth, shiftMonth, zonedTimeToUtc } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
 import { postColumns } from "@/lib/posts-query";
@@ -32,7 +33,7 @@ export default async function Page(props: PageProps<"/posts/calendar">) {
   const end = new Date(
     (zonedTimeToUtc(`${days[days.length - 1]}T00:00`, settings.time_zone) ?? now).getTime() + 24 * 3600_000
   );
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("posts")
     .select(postColumns)
     .neq("status", "draft")
@@ -40,6 +41,7 @@ export default async function Page(props: PageProps<"/posts/calendar">) {
     .lt("publish_at", end.toISOString())
     .order("publish_at")
     .limit(500);
+  mustAnswer({ error });
   const posts = (data ?? []) as PostListRow[];
   const byDay = new Map<string, PostListRow[]>();
   for (const post of posts) {

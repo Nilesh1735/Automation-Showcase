@@ -2,6 +2,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 const appPages = [
+  "/leads",
+  "/leads/follow-ups",
+  "/leads/settings",
+  "/leads/0b6f8a9e-3c1d-4f6a-9b2e-7d5c4a3b2a10",
   "/whatsapp/chat",
   "/whatsapp/direct",
   "/whatsapp/campaigns",
@@ -12,6 +16,7 @@ const appPages = [
   "/instagram/messages",
   "/instagram/comments",
   "/instagram/content",
+  "/instagram/collabs",
   "/instagram/rules",
   "/instagram/settings",
   "/facebook/messages",
@@ -68,6 +73,7 @@ test("files and exports need a session", async ({ request }) => {
   expect(media.status()).toBe(401);
   expect((await request.get("/api/export/opt-outs", { maxRedirects: 0 })).status()).toBe(401);
   expect((await request.get("/api/export/campaign?id=x", { maxRedirects: 0 })).status()).toBe(401);
+  expect((await request.get("/api/export/leads", { maxRedirects: 0 })).status()).toBe(401);
 });
 
 test("Meta's webhook refuses unsigned updates and wrong verify tokens", async ({ request }) => {
@@ -105,4 +111,10 @@ test("pages carry the security headers", async ({ request }) => {
   expect(headers["x-frame-options"]).toBe("DENY");
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["x-powered-by"]).toBeUndefined();
+});
+
+test("the health check answers anyone, and says only what is wrong", async ({ request }) => {
+  const response = await request.get("/api/health", { maxRedirects: 0 });
+  expect(response.status()).toBe(503);
+  expect(await response.json()).toEqual({ ok: false, problem: "database" });
 });

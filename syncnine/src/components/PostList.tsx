@@ -1,6 +1,7 @@
 import { cancelPostAction, deletePostAction, retryPostAction } from "@/app/actions/posts";
 import { ActionForm } from "@/components/ActionForm";
 import { Empty, Pill, when } from "@/components/ui";
+import { atNames } from "@/lib/collabs";
 import { httpsLink } from "@/lib/links";
 import { type PostKind, postKindNames } from "@/lib/publishing";
 
@@ -16,6 +17,8 @@ export type PostListRow = {
   permalink: string;
   error: string;
   media: { path: string; mime: string }[];
+  collaborators: string[];
+  paid_partnership: boolean;
 };
 
 const ghost = "anc-button anc-button-small anc-button-ghost";
@@ -67,6 +70,7 @@ export function PostList({
                 {postStatusNames[post.status] ?? post.status}
               </Pill>
               {post.repeat_weekly && <Pill>Weekly</Pill>}
+              {post.paid_partnership && <Pill>Paid partnership</Pill>}
               <span className="anc-table-sub">
                 {post.status === "published"
                   ? `Published ${when(post.published_at, timeZone, now)}`
@@ -75,6 +79,9 @@ export function PostList({
                     : "No time set"}
                 {post.caption ? `. ${post.caption.slice(0, 120)}` : ""}
               </span>
+              {post.collaborators.length > 0 && (
+                <span className="anc-table-sub">With {atNames(post.collaborators)}</span>
+              )}
               {post.error && <span className="anc-check-fix">{post.error}</span>}
               {httpsLink(post.permalink) && (
                 <a className="anc-inline-link" href={httpsLink(post.permalink)} target="_blank" rel="noreferrer">

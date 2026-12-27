@@ -25,6 +25,41 @@ import {
   removeMember,
   updateSettings
 } from "@/lib/samples/crm";
+import {
+  cancelCampaign,
+  canSendText,
+  checkApprovals,
+  conversationFor,
+  createCampaign,
+  createPosts,
+  daysLeft,
+  defaultSocialData,
+  deleteComment,
+  deleteTemplate,
+  findRule,
+  grantFacebookPermissions,
+  isReplyDue,
+  isSocialData,
+  isTemplateName,
+  lastMessage,
+  missingPermissions,
+  monthGrid,
+  postProblem,
+  publishDue,
+  receiveComment,
+  receiveCustomerMessage,
+  replyToComment,
+  ruleMatches,
+  runWhatsAppChecks,
+  type SocialData,
+  saveRule,
+  saveTemplate,
+  sendDirect,
+  sendReply,
+  sendTemplateInChat,
+  setConnected,
+  setFlowStatus
+} from "@/lib/samples/social";
 import { cleanRules, defaultRules, defaultWorkflowData, isWorkflowData, runWorkflow } from "@/lib/samples/workflow";
 
 const now = new Date(2026, 11, 3, 11, 0);
@@ -205,5 +240,202 @@ describe("enquiry workflow", () => {
     expect(cleaned.followUpDays).toBe(14);
     expect(cleaned.servedAreas).toEqual(["North zone"]);
     expect(isWorkflowData(defaultWorkflowData(now))).toBe(true);
+  });
+});
+
+describe("SyncNine social inbox", () => {
+  const data = defaultSocialData(now);
+  const chat = (state: SocialData, id: string) => state.conversations.find((item) => item.id === id) ?? null;
+  const rule = (id: string) => {
+    const found = data.rules.find((item) => item.id === id);
+    if (!found) throw new Error(`No ${id}`);
+    return found;
+  };
+
+  it("starts valid, with chats on every channel", () => {
+    expect(isSocialData(data)).toBe(true);
+    expect(isSocialData({ ...data, version: 2 })).toBe(false);
+    expect(new Set(data.conversations.map((item) => item.channel))).toEqual(new Set(["whatsapp", "instagram", "facebook"]));
+  });
+
+  it("allows free text on WhatsApp only within 24 hours of the customer's last message", () => {
+    expect(canSendText(chat(data, "chat-4"), now)).toBe(true);
+    expect(canSendText(chat(data, "chat-5"), now)).toBe(false);
+    expect(sendReply(data, "chat-5", "Hello again", now).error).toMatch(/only a template/);
+    const sent = sendTemplateInChat(data, "chat-5", "template-1", now);
+    expect(sent.error).toBeUndefined();
+    const updated = chat(sent.data, "chat-5");
+    expect(updated && lastMessage(updated)?.note).toBe("Template visit_reminder");
+  });
+
+  it("marks open chats as reply due once they wait past the reply time", () => {
+    const due = (id: string) => {
+      const item = chat(data, id);
+      return item ? isReplyDue(item, data.settings, now) : null;
+    };
+    expect(due("chat-2")).toBe(true);
+    expect(due("chat-1")).toBe(false);
+    expect(due("chat-3")).toBe(false);
+  });
+
+  it("matches whole words and lets the highest priority rule win", () => {
+    expect(ruleMatches(rule("rule-1"), "Can I book a visit?")).toBe(true);
+    expect(ruleMatches(rule("rule-1"), "I need a bookshelf")).toBe(false);
+    expect(ruleMatches({ ...rule("rule-1"), match: "exact" }, "Book!")).toBe(true);
+    expect(ruleMatches({ ...rule("rule-1"), match: "exact" }, "book now")).toBe(false);
+    expect(findRule(data, "whatsapp", "message", "Is the AC open for booking?")?.id).toBe("rule-1");
+    expect(findRule(data, "whatsapp", "message", "hello")).toBeNull();
+  });
+
+  it("replies with a rule, or with the away message outside opening hours", () => {
+    const open = receiveCustomerMessage(data, "whatsapp", "contact-6", "What are your hours?", now);
+    expect(open.rule?.id).toBe("rule-2");
+    expect(open.replied).toBe(true);
+    expect(open.away).toBe(false);
+    const started = chat(open.data, open.conversationId);
+    expect(started?.contactId).toBe("contact-6");
+    expect(started?.messages.map((item) => item.from)).toEqual(["customer", "auto"]);
+
+    const sunday = new Date(2026, 11, 6, 11, 0);
+    const closed = receiveCustomerMessage(data, "whatsapp", "contact-6", "Thanks", sunday);
+    expect(closed.rule).toBeNull();
+    expect(closed.away).toBe(true);
+    const away = chat(closed.data, closed.conversationId);
+    expect(away && lastMessage(away)?.text).toBe(data.settings.awayText);
+  });
+
+  it("holds a flow rule's reply until the flow is published, and logs why", () => {
+    const retired = setFlowStatus(data, "flow-1", "retired", now);
+    const result = receiveCustomerMessage(retired, "whatsapp", "contact-6", "I want to book", now);
+    expect(result.rule?.id).toBe("rule-1");
+    expect(result.replied).toBe(false);
+    expect(result.data.log.find((entry) => entry.level === "error")?.text).toMatch(/Rule Booking matched Customer 6's message/);
+    // They still asked, so they're still a lead.
+    expect(result.leadId).not.toBe("");
+  });
+
+  it("never sends templates to opted-out contacts, and skips them in campaigns", () => {
+    const optedOut = sendDirect(data, { contactId: "contact-9", mode: "template", templateId: "template-1", text: "" }, now);
+    expect(optedOut.error).toMatch(/opted out/);
+    const strict = { ...data, settings: { ...data.settings, optInOnly: true } };
+    expect(sendDirect(strict, { contactId: "contact-6", mode: "template", templateId: "template-1", text: "" }, now).error).toMatch(
+      /hasn't opted in/
+    );
+
+    const sent = createCampaign(data, { name: "Check-up", templateId: "template-1", audience: "all", sendAt: null }, now);
+    expect(sent.data.campaigns[0]).toMatchObject({ status: "completed", sent: 9, skipped: 1 });
+    expect(createCampaign(data, { name: "Rain", templateId: "template-6", audience: "all", sendAt: null }, now).error).toMatch(
+      /until its template is approved/
+    );
+
+    const tomorrow = new Date(now.getTime() + 86_400_000).toISOString();
+    const scheduled = createCampaign(data, { name: "Later", templateId: "template-1", audience: "AC service", sendAt: tomorrow }, now);
+    const campaign = scheduled.data.campaigns[0];
+    expect(campaign?.status).toBe("scheduled");
+    expect(cancelCampaign(scheduled.data, campaign?.id ?? "", now).campaigns[0]?.status).toBe("draft");
+  });
+
+  it("sends new templates for approval and keeps names valid", () => {
+    expect(isTemplateName("visit_reminder")).toBe(true);
+    expect(isTemplateName("Visit reminder")).toBe(false);
+    expect(isTemplateName("ab")).toBe(false);
+    const input = { name: "rain_check", category: "utility", language: "English", body: "Hi {{1}}, rain is on the way." };
+    expect(saveTemplate(data, { ...input, name: "visit_reminder" }, now).error).toMatch(/already/);
+    const saved = saveTemplate(data, input, now);
+    expect(saved.data.templates[0]).toMatchObject({ name: "rain_check", status: "waiting" });
+    const approved = checkApprovals(saved.data, now).data;
+    expect(approved.templates.filter((template) => template.status === "waiting")).toEqual([]);
+
+    const withRule = saveRule(
+      data,
+      {
+        channel: "whatsapp",
+        trigger: "message",
+        name: "Reminder",
+        keywords: "remind, reminder",
+        match: "contains",
+        priority: 1,
+        action: "template",
+        reply: "",
+        templateId: "template-1",
+        flowId: "",
+        postId: "",
+        active: true
+      },
+      now
+    );
+    expect(withRule.rules[0]?.keywords).toEqual(["remind", "reminder"]);
+    expect(deleteTemplate(withRule, "template-1", now).error).toMatch(/Change the rule first/);
+  });
+
+  it("replies to comments in public or private, and needs Facebook's comment permission", () => {
+    const reply = replyToComment(data, "post-1", "c-3", "Yes, we service window ACs too.", true, now);
+    expect(conversationFor(reply.data, "instagram", "contact-6")?.messages.at(-1)?.note).toBe("Private reply to a comment");
+    const comment = reply.data.posts.find((post) => post.id === "post-1")?.comments.find((item) => item.id === "c-3");
+    expect(comment?.replies).toHaveLength(1);
+
+    const permissions = { ...data.accounts.facebook.permissions, "Reply to, hide and delete comments": false };
+    const refused = { ...data, accounts: { ...data.accounts, facebook: { ...data.accounts.facebook, permissions } } };
+    expect(deleteComment(refused, "post-5", "c-7", now).error).toMatch(/permission is missing/);
+    const removed = deleteComment(data, "post-5", "c-7", now).data;
+    expect(removed.posts.find((post) => post.id === "post-5")?.comments.map((item) => item.id)).toEqual(["c-6"]);
+  });
+
+  it("answers comments with comment rules, scoped to a post when one is set", () => {
+    const scoped = receiveComment(data, "post-2", "contact-8", "Nice one", now);
+    expect(scoped.rule?.id).toBe("rule-6");
+    expect(scoped.replied).toBe(true);
+    expect(receiveComment(data, "post-1", "contact-8", "Nice one", now).rule).toBeNull();
+    const privately = receiveComment(data, "post-1", "contact-8", "Is a slot available?", now);
+    expect(privately.rule?.id).toBe("rule-5");
+    expect(privately.conversationId).not.toBe("");
+  });
+
+  it("posts to both accounts at once and says what failed", () => {
+    const input = { caption: "Monsoon check-ups are open.", type: "photo" as const, targets: ["instagram" as const, "facebook" as const] };
+    const first = createPosts(data, { ...input, sendAt: null }, now);
+    expect(first.data.posts.slice(0, 2).map((post) => [post.channel, post.status])).toEqual([
+      ["instagram", "published"],
+      ["facebook", "failed"]
+    ]);
+    expect(first.error).toMatch(/Facebook/);
+
+    const granted = grantFacebookPermissions(data, now);
+    const second = createPosts(granted, { ...input, sendAt: null }, now);
+    expect(second.error).toBeUndefined();
+    expect(second.note).toBe("Posted to 2 accounts.");
+    expect(postProblem(granted, "instagram", "text")).toMatch(/photo or video/);
+    expect(postProblem(granted, "facebook", "reel")).toMatch(/Instagram only/);
+    const past = new Date(now.getTime() - 60_000).toISOString();
+    expect(createPosts(granted, { ...input, sendAt: past }, now).error).toMatch(/future/);
+  });
+
+  it("publishes scheduled posts when their time comes", () => {
+    const later = new Date(now.getTime() + 7 * 86_400_000);
+    const posts = publishDue(data, later).posts;
+    expect(posts.find((post) => post.id === "post-3")?.status).toBe("published");
+    expect(posts.find((post) => post.id === "post-6")?.status).toBe("failed");
+  });
+
+  it("lays out six weeks from the Sunday before the 1st", () => {
+    const grid = monthGrid(2026, 11);
+    expect(grid).toHaveLength(42);
+    expect(grid[0]).toBe("2026-11-29");
+    expect(grid).toContain(today);
+  });
+
+  it("renews Instagram for 60 days and lists missing Facebook permissions", () => {
+    expect(daysLeft(data.accounts.instagram.expires, now)).toBe(5);
+    expect(daysLeft(setConnected(data, "instagram", true, now).accounts.instagram.expires, now)).toBe(60);
+    expect(missingPermissions(data)).toEqual(["Publish posts"]);
+    expect(missingPermissions(grantFacebookPermissions(data, now))).toEqual([]);
+  });
+
+  it("lists connection checks with the most serious first", () => {
+    const order = ["failed", "warning", "passed", "skipped"];
+    const ranks = runWhatsAppChecks(data).map((check) => order.indexOf(check.status));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    const empty = { ...data, settings: { ...data.settings, awayText: "" } };
+    expect(runWhatsAppChecks(empty)[0]).toMatchObject({ id: "away", status: "failed" });
   });
 });

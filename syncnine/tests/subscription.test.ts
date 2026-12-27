@@ -4,8 +4,8 @@ import {
   pausedText,
   readLicenceAnswer,
   renewalBanner,
-  stopsSending,
-  type Subscription
+  type Subscription,
+  stopsSending
 } from "@/lib/subscription-rules";
 
 const site = "https://console.example.com";

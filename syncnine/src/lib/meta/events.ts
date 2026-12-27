@@ -28,6 +28,8 @@ export type InboundEvent =
       text: string;
       media: { id: string; mime: string; filename: string } | null;
       flow: { token: string; answers: Record<string, unknown> } | null;
+      /** The click-to-WhatsApp ad they tapped (first message only). */
+      ad: { id: string; url: string; headline: string; body: string; click: string } | null;
     }
   | {
       type: "wa_status";
@@ -82,6 +84,20 @@ function time(value: unknown, now: Date) {
   return Number.isNaN(date.getTime()) ? now : date;
 }
 
+/** The ad in a message's referral. Posts with a WhatsApp button send one too; those aren't ads. */
+function tappedAd(value: unknown) {
+  const referral = obj(value);
+  if (referral.source_type !== "ad") return null;
+  const url = str(referral.source_url, 500);
+  return {
+    id: str(referral.source_id, 64),
+    url: /^https:\/\//.test(url) ? url : "",
+    headline: str(referral.headline, 200),
+    body: str(referral.body, 500),
+    click: str(referral.ctwa_clid, 500)
+  };
+}
+
 function whatsappMessage(
   message: Json,
   phoneNumberId: string,
@@ -100,7 +116,8 @@ function whatsappMessage(
     id,
     at: time(message.timestamp, now),
     media: null,
-    flow: null
+    flow: null,
+    ad: tappedAd(message.referral)
   };
   if (type === "text") return { ...base, kind: "text", text: str(obj(message.text).body) };
   if (type === "image" || type === "video" || type === "audio" || type === "document" || type === "sticker") {

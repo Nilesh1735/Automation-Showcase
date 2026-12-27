@@ -4,14 +4,24 @@ import { type NextRequest, NextResponse } from "next/server";
 import { contentSecurityPolicy } from "@/lib/csp";
 import { networkChecks, type RpcClient, takeHits, visitorIp } from "@/lib/limiter";
 import { readStaffSession, signedByProject, signingKeysFor } from "@/lib/staff-session";
+import { cookieOptions } from "@/lib/supabase/cookies";
+import { timedFetch } from "@/lib/supabase/fetch";
 
 const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Matches serverActions.bodySizeLimit in next.config.ts. */
 const maxActionBytes = 64 * 1024;
 
-/** Paths anyone may reach: sign-in, clients' pay pages (each needs its own key) and the licence check (needs a key). */
+/**
+ * Paths anyone may reach: sign-in, clients' pay pages (each needs its own key), the licence check (needs a key) and the
+ * health check (says only whether the console works).
+ */
 export function isPublicPath(path: string) {
-  return path === "/login" || path === "/api/licence" || /^\/pay\/[0-9a-f-]{36}(\/receipt)?$/.test(path);
+  return (
+    path === "/login" ||
+    path === "/api/licence" ||
+    path === "/api/health" ||
+    /^\/pay\/[0-9a-f-]{36}(\/receipt)?$/.test(path)
+  );
 }
 
 /** Only Cloudflare's own cf-visitor header counts (see TableNine's proxy for why). */
@@ -47,6 +57,7 @@ async function refreshAllowed(request: NextRequest, url: string) {
     limiter = {
       url,
       client: createClient(url, secret, {
+        global: { fetch: timedFetch },
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
       }) as unknown as RpcClient
     };
@@ -92,6 +103,8 @@ export async function proxy(request: NextRequest) {
   const session = readStaffSession(request.cookies.getAll(), url);
   const supabase = () =>
     createServerClient(url, key, {
+      global: { fetch: timedFetch },
+      cookieOptions,
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll: (items) => {

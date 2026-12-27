@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import type { Cycle, InvoiceStatus, SubscriptionStatus } from "@/lib/billing";
+import { type Cycle, type InvoiceStatus, offerPrice, type SubscriptionStatus } from "@/lib/billing";
 import { staffClient } from "@/lib/supabase/server";
 
 /** Business dates and times are shown in India's time. */
@@ -16,6 +16,8 @@ export type Settings = {
   grace_days: number;
   reminder_days: number;
   gstin: string;
+  offer_percent: number;
+  offer_places: number;
 };
 
 export type ClientRow = {
@@ -37,6 +39,8 @@ export type ClientRow = {
   covered_until: string | null;
   status: SubscriptionStatus;
   last_paid_at: string | null;
+  /** On the launch offer, until the subscription is cancelled. */
+  offer: boolean;
 };
 
 export type InvoiceRow = {
@@ -47,6 +51,8 @@ export type InvoiceRow = {
   period_start: string;
   period_end: string;
   amount_paise: number;
+  list_price_paise: number;
+  discount_percent: number;
   status: InvoiceStatus;
   utr: string;
   claimed_at: string | null;
@@ -56,11 +62,11 @@ export type InvoiceRow = {
 };
 
 export const settingsColumns =
-  "seller_name, plan_name, monthly_price_paise, yearly_price_paise, upi_id, payee_name, grace_days, reminder_days, gstin";
+  "seller_name, plan_name, monthly_price_paise, yearly_price_paise, upi_id, payee_name, grace_days, reminder_days, gstin, offer_percent, offer_places";
 export const clientColumns =
-  "id, name, contact_name, phone, email, site_url, cycle, free_until, paid_until, paused, cancelled_at, licence_checked_at, notes, created_at, has_licence, covered_until, status, last_paid_at";
+  "id, name, contact_name, phone, email, site_url, cycle, free_until, paid_until, paused, cancelled_at, licence_checked_at, notes, created_at, has_licence, covered_until, status, last_paid_at, offer";
 export const invoiceColumns =
-  "id, client_id, number, cycle, period_start, period_end, amount_paise, status, utr, claimed_at, paid_at, access_key, created_at";
+  "id, client_id, number, cycle, period_start, period_end, amount_paise, list_price_paise, discount_percent, status, utr, claimed_at, paid_at, access_key, created_at";
 
 /** The plan, prices and UPI details, read as the signed-in staff member. */
 export const getSettings = cache(async (): Promise<Settings> => {
@@ -70,12 +76,31 @@ export const getSettings = cache(async (): Promise<Settings> => {
   return data as Settings;
 });
 
-export const priceFor = (settings: Settings, cycle: Cycle) =>
+/** How many clients hold a place in the offer. Cancelled clients never do. */
+export const offerPlacesUsed = cache(async (): Promise<number> => {
+  const supabase = await staffClient();
+  const { count, error } = await supabase
+    .from("clients")
+    .select("id", { count: "exact", head: true })
+    .eq("offer", true);
+  if (error) throw new Error(`SyncNine Console: the offer's places couldn't be counted (${error.message}).`);
+  return count ?? 0;
+});
+
+type Billed = Pick<ClientRow, "cycle" | "offer">;
+
+export const listPriceFor = (settings: Settings, cycle: Cycle) =>
   cycle === "yearly" ? settings.yearly_price_paise : settings.monthly_price_paise;
 
+/** What the client's next link charges: today's price, less the offer when they have it. */
+export function priceFor(settings: Settings, client: Billed) {
+  const price = listPriceFor(settings, client.cycle);
+  return price !== null && client.offer ? offerPrice(price, settings.offer_percent) : price;
+}
+
 /** What a client brings in per month at today's prices (a yearly price over 12), or null with no price set. */
-export function monthlyValue(settings: Settings, cycle: Cycle) {
-  const price = priceFor(settings, cycle);
+export function monthlyValue(settings: Settings, client: Billed) {
+  const price = priceFor(settings, client);
   if (price === null) return null;
-  return cycle === "yearly" ? Math.round(price / 12) : price;
+  return client.cycle === "yearly" ? Math.round(price / 12) : price;
 }

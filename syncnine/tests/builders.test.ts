@@ -98,6 +98,20 @@ describe("Messenger and Instagram", () => {
       caption: "c"
     });
   });
+  it("adds collaborators and the paid partnership label to photos, reels and the carousel itself", () => {
+    const collab = { collaborators: ["brandone", "brandtwo"], paidPartnership: true };
+    const extra = { collaborators: ["brandone", "brandtwo"], is_paid_partnership: true };
+    expect(containerFields({ kind: "image", url: "u", ...collab })).toEqual({ image_url: "u", ...extra });
+    expect(containerFields({ kind: "reel", url: "u", ...collab })).toMatchObject(extra);
+    expect(containerFields({ kind: "carousel", children: ["a", "b"], ...collab })).toMatchObject(extra);
+    expect(containerFields({ kind: "image", url: "u", carouselItem: true, ...collab })).toEqual({
+      image_url: "u",
+      is_carousel_item: true
+    });
+    expect(containerFields({ kind: "image", url: "u", collaborators: [], paidPartnership: false })).toEqual({
+      image_url: "u"
+    });
+  });
 });
 
 describe("postProblem", () => {

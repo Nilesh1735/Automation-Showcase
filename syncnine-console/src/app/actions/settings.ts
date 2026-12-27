@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { isGstin, isUpiId, parseRupees } from "@/lib/billing";
 import { done, type FormState, failed, field } from "@/lib/forms";
+import { logProblem } from "@/lib/problem";
 import { staffWithRole } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 
@@ -15,8 +16,8 @@ function price(form: FormData, name: string, max: number) {
 }
 
 function wholeNumber(form: FormData, name: string, min: number, max: number) {
-  const text = field(form, name, 3);
-  if (!/^\d{1,3}$/.test(text)) return undefined;
+  const text = field(form, name, 4);
+  if (!/^\d{1,4}$/.test(text)) return undefined;
   const value = Number(text);
   return value >= min && value <= max ? value : undefined;
 }
@@ -38,6 +39,10 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
   if (graceDays === undefined) return failed("Grace days must be a whole number from 0 to 60.");
   const reminderDays = wholeNumber(form, "reminder_days", 1, 30);
   if (reminderDays === undefined) return failed("Reminder days must be a whole number from 1 to 30.");
+  const offerPercent = wholeNumber(form, "offer_percent", 1, 90);
+  if (offerPercent === undefined) return failed("The offer must be a whole number from 1 to 90 percent.");
+  const offerPlaces = wholeNumber(form, "offer_places", 0, 1000);
+  if (offerPlaces === undefined) return failed("The number of clients on the offer must be from 0 to 1000.");
   const gstin = field(form, "gstin", 15).toUpperCase();
   if (gstin && !isGstin(gstin)) return failed("Check the GSTIN: it has 15 characters, like 22AAAAA0000A1Z5.");
   const supabase = await staffClient();
@@ -52,12 +57,14 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
       payee_name: field(form, "payee_name", 80),
       grace_days: graceDays,
       reminder_days: reminderDays,
+      offer_percent: offerPercent,
+      offer_places: offerPlaces,
       gstin
     })
     .eq("id", true)
     .select("plan_name");
   if (error || !data?.length) {
-    console.error(`SyncNine Console: settings couldn't be saved (${error?.code ?? "no row"})`);
+    logProblem("settings couldn't be saved", { code: error?.code ?? "no row" });
     return failed();
   }
   refresh();

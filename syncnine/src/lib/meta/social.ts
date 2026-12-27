@@ -289,26 +289,39 @@ export function publishFacebookVideo(account: FacebookAccount, url: string, desc
   });
 }
 
+/** Accounts invited to co-author the post (up to 3 usernames), and the "Paid partnership" label. Not for stories. */
+export type Collab = { collaborators?: string[]; paidPartnership?: boolean };
+
 export type ContainerInput =
-  | { kind: "image"; url: string; caption?: string; carouselItem?: boolean }
+  | ({ kind: "image"; url: string; caption?: string; carouselItem?: boolean } & Collab)
   | { kind: "video"; url: string; caption?: string; carouselItem?: boolean }
-  | { kind: "reel"; url: string; caption?: string }
+  | ({ kind: "reel"; url: string; caption?: string } & Collab)
   | { kind: "story"; url: string; isVideo: boolean }
-  | { kind: "carousel"; children: string[]; caption?: string };
+  | ({ kind: "carousel"; children: string[]; caption?: string } & Collab);
+
+const collabFields = ({ collaborators, paidPartnership }: Collab) => ({
+  ...(collaborators?.length ? { collaborators } : {}),
+  ...(paidPartnership ? { is_paid_partnership: true } : {})
+});
 
 /** The fields for an Instagram media container (POST /<IG_ID>/media). Pure, so it can be tested. */
-export function containerFields(input: ContainerInput): Record<string, string | boolean> {
+export function containerFields(input: ContainerInput): Record<string, string | boolean | string[]> {
   switch (input.kind) {
     case "image":
       return input.carouselItem
         ? { image_url: input.url, is_carousel_item: true }
-        : { image_url: input.url, ...(input.caption ? { caption: input.caption } : {}) };
+        : { image_url: input.url, ...(input.caption ? { caption: input.caption } : {}), ...collabFields(input) };
     case "video":
       return input.carouselItem
         ? { video_url: input.url, media_type: "VIDEO", is_carousel_item: true }
         : { video_url: input.url, media_type: "REELS", ...(input.caption ? { caption: input.caption } : {}) };
     case "reel":
-      return { video_url: input.url, media_type: "REELS", ...(input.caption ? { caption: input.caption } : {}) };
+      return {
+        video_url: input.url,
+        media_type: "REELS",
+        ...(input.caption ? { caption: input.caption } : {}),
+        ...collabFields(input)
+      };
     case "story":
       return input.isVideo
         ? { video_url: input.url, media_type: "STORIES" }
@@ -317,7 +330,8 @@ export function containerFields(input: ContainerInput): Record<string, string | 
       return {
         media_type: "CAROUSEL",
         children: input.children.join(","),
-        ...(input.caption ? { caption: input.caption } : {})
+        ...(input.caption ? { caption: input.caption } : {}),
+        ...collabFields(input)
       };
   }
 }
@@ -354,6 +368,53 @@ export function instagramPermalink(account: InstagramAccount, mediaId: string) {
     token: account.token,
     host: account.host,
     query: { fields: "permalink" }
+  });
+}
+
+/* Brand collabs. All four need Instagram connected with Facebook Login; Meta doesn't offer them with Instagram Login. */
+
+/** How the invited accounts answered. Accounts that don't allow collaborator invites are left out. */
+export function mediaCollaborators(account: InstagramAccount, mediaId: string) {
+  return graphList<{ id?: string; username?: string; invite_status?: string }>(`${mediaId}/collaborators`, {
+    token: account.token,
+    host: account.host,
+    maxPages: 1
+  });
+}
+
+/** Other accounts' invites waiting for an answer. Meta allows 300 of these calls a day. */
+export function collabInvites(account: InstagramAccount) {
+  return graphList<{ media_id: string; media_owner_username?: string; caption?: string; media_url?: string }>(
+    `${account.userId}/collaboration_invites`,
+    { token: account.token, host: account.host, query: { limit: 25 }, maxPages: 1 }
+  );
+}
+
+/** Accepts or declines an invite. Meta allows 50 of these calls a day. */
+export function answerCollabInvite(account: InstagramAccount, mediaId: string, accept: boolean) {
+  return graph<{ success?: boolean }>(`${account.userId}/collaboration_invites`, {
+    method: "POST",
+    token: account.token,
+    host: account.host,
+    query: { media_id: mediaId, accept },
+    sends: true
+  });
+}
+
+/** Other accounts' posts this account joined as a collaborator, with their totals. */
+export function collabPosts(account: InstagramAccount) {
+  return graphList<{
+    id: string;
+    caption?: string;
+    timestamp?: string;
+    permalink?: string;
+    total_like_count?: number;
+    total_comments_count?: number;
+  }>(`${account.userId}/collaborative_media`, {
+    token: account.token,
+    host: account.host,
+    query: { fields: "id,caption,media_type,timestamp,permalink,total_like_count,total_comments_count", limit: 10 },
+    maxPages: 1
   });
 }
 

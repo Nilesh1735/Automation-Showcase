@@ -122,7 +122,7 @@ export default async function Page(props: PageProps<"/facebook/settings">) {
         </section>
       </div>
       <MetaAppBox show="facebook" />
-      <LogList channel="facebook" area={param(query.area)} path="/facebook/settings" />
+      <LogList channel="facebook" area={param(query.area)} more={param(query.more)} path="/facebook/settings" />
     </div>
   );
 }

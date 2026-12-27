@@ -2,7 +2,7 @@
 import { whatsAppNumber } from "./studio";
 
 /**
- * The sample builds: small tools that run entirely in the visitor's browser, for one made-up home-repair and AC
+ * The sample builds: tools that run entirely in the visitor's browser, for one made-up home-repair and AC
  * service business. No AI model, no WhatsApp connection, no keys; nothing is sent anywhere. What a visitor changes
  * is kept in their own browser (localStorage) until they press Reset.
  *
@@ -25,6 +25,14 @@ export const sampleBuilds = [
     description:
       "Leads from the website form and WhatsApp on one board, moved from New to Won, with follow-up reminders for what's due today.",
     tryLive: "Add a lead, move it along the board and clear today's follow-ups."
+  },
+  {
+    slug: "syncnine",
+    name: "SyncNine",
+    section: "crm",
+    description:
+      "WhatsApp, Instagram and Facebook chats, leads, campaigns and posts in one place, with auto-replies, follow-ups and brand collabs.",
+    tryLive: "Watch a message become a lead, reply to a chat, set up an auto-reply and invite a brand to a post."
   },
   {
     slug: "workflow",

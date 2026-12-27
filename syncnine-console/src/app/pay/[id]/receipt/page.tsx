@@ -26,6 +26,12 @@ export default async function Page(props: PageProps<"/pay/[id]/receipt">) {
     ["Billed to", payment.client_name],
     ["For", `SyncNine ${payment.plan_name} plan, ${cycleNames[payment.cycle].toLowerCase()}`],
     ["Period", `${dateLabel(payment.period_start)} to ${dateLabel(payment.period_end)}`],
+    ...(payment.discount_percent > 0
+      ? ([
+          ["Price", rupees(payment.list_price_paise)],
+          ["Discount", `${payment.discount_percent}% off, ${rupees(payment.list_price_paise - payment.amount_paise)}`]
+        ] as [string, string][])
+      : []),
     ["Amount paid", rupees(payment.amount_paise)],
     ["Paid by", `UPI to ${payment.upi_id}${payment.utr ? `, reference ${payment.utr}` : ""}`]
   ];

@@ -18,10 +18,17 @@ const knownPublicPaths = [
   "/workflow-automation",
   "/showcase/assistant",
   "/showcase/crm",
+  "/showcase/syncnine",
   "/showcase/workflow"
 ];
-const samplePaths = ["/showcase/assistant", "/showcase/crm", "/showcase/workflow"];
-const sampleStorageKeys = ["automation-showcase:assistant:v1", "automation-showcase:crm:v1", "automation-showcase:workflow:v1"];
+const samplePaths = ["/showcase/assistant", "/showcase/crm", "/showcase/syncnine", "/showcase/workflow"];
+const sampleSlugs = ["assistant", "crm", "syncnine", "workflow"];
+const sampleStorageKeys = [
+  "automation-showcase:assistant:v1",
+  "automation-showcase:crm:v1",
+  "automation-showcase:syncnine:v1",
+  "automation-showcase:workflow:v1"
+];
 
 function devVars() {
   const file = join(process.cwd(), ".dev.vars");
@@ -158,6 +165,7 @@ test.describe("cards and links", () => {
       ["TableNine", "Our own site"],
       ["Service chat assistant", "Sample build"],
       ["Lead pipeline", "Sample build"],
+      ["SyncNine", "Sample build"],
       ["Enquiry workflow", "Sample build"]
     ] as const) {
       const card = page.locator("article", { has: page.getByRole("heading", { level: 3, name }) });
@@ -264,6 +272,89 @@ test.describe("sample builds", () => {
     await expect(page.getByRole("heading", { name: /Lead 009/ })).toHaveCount(0);
   });
 
+  test("SyncNine replies, runs an auto-reply rule and posts to both accounts", async ({ page }) => {
+    await page.goto("/showcase/syncnine");
+    const main = page.locator(".anc-social-main");
+    await expect(main.getByRole("heading", { level: 2, name: "Live chat" })).toBeVisible();
+
+    await page.getByLabel("Reply to Customer 1").fill("A technician will call after 4 pm.");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Messages with Customer 1" })).toContainText("A technician will call after 4 pm.");
+
+    await page.getByText("Write as Customer 1").click();
+    await page.getByLabel("Message from Customer 1").fill("What are your hours?");
+    await page.getByRole("button", { name: "Send as Customer 1" }).click();
+    await expect(page.getByText("Rule Opening hours replied.")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Messages with Customer 1" })).toContainText("We're open Monday to Saturday");
+
+    // On phones and tablets the channel menu folds behind a Menu button.
+    const menu = page.locator(".anc-social-menu");
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole("list", { name: "Cross-post", exact: true }).getByRole("button", { name: "Cross-post" }).click();
+    await expect(main.getByRole("heading", { level: 2, name: "Cross-post" })).toBeVisible();
+    await page.getByRole("radio", { name: "Photo" }).check();
+    await page.getByLabel("Caption").fill("Monsoon check-ups are open.");
+    await page.getByRole("button", { name: "Post now to 2 accounts" }).click();
+    await expect(main.locator(".anc-feedback.is-error")).toContainText("Publish posts");
+
+    await page.getByRole("button", { name: "Fix it in Facebook settings" }).click();
+    await expect(main.getByRole("heading", { level: 2, name: "Connect and settings" })).toBeVisible();
+    await page.getByRole("button", { name: "Ask for the missing permissions" }).click();
+    await expect(main.getByText("Publish posts: granted")).toBeAttached();
+
+    await page.getByRole("button", { name: "Reset the sample" }).click();
+    await page.getByRole("button", { name: "Reset now" }).click();
+    await expect(main.getByText("Publish posts: missing")).toBeAttached();
+  });
+
+  test("SyncNine saves a lead, moves it and invites a brand to a post", async ({ page }) => {
+    await page.goto("/showcase/syncnine");
+    const main = page.locator(".anc-social-main");
+    await expect(main.getByRole("heading", { level: 2, name: "Live chat" })).toBeVisible();
+    // On phones and tablets the channel menu folds behind a Menu button.
+    const menu = page.locator(".anc-social-menu");
+    const open = async (group: string, item: string) => {
+      if (await menu.isVisible()) await menu.click();
+      await page.getByRole("list", { name: group, exact: true }).getByRole("button", { name: item, exact: true }).click();
+      await expect(main.getByRole("heading", { level: 2, name: item, exact: true })).toBeFocused();
+    };
+
+    await open("Leads", "Leads");
+    const column = (stage: string) => main.getByRole("region", { name: new RegExp(`^${stage}`) });
+    await expect(column("New")).not.toContainText("Customer 7");
+    await page.getByRole("button", { name: "Send it" }).click();
+    await expect(page.getByText("Customer 7 is a new lead")).toBeVisible();
+    await expect(column("New")).toContainText("Customer 7");
+
+    await column("New").getByRole("listitem").filter({ hasText: "Customer 7" }).getByRole("button", { name: /^Open/ }).click();
+    await expect(main.getByRole("heading", { level: 2, name: "Customer 7" })).toBeFocused();
+    await page.getByLabel("Stage").selectOption({ label: "Lost" });
+    await page.getByLabel("Why was it lost?").fill("Chose another day");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "All leads" }).click();
+    await expect(column("Lost")).toContainText("Chose another day");
+
+    await open("Leads", "Follow-ups");
+    await expect(main.getByRole("region", { name: /^Overdue/ })).toContainText("Lead 004");
+    await main
+      .getByRole("region", { name: /^Overdue/ })
+      .getByRole("button", { name: /^Done/ })
+      .click();
+    await expect(main.getByRole("region", { name: "Overdue (0)" })).toContainText("Nothing overdue");
+
+    await open("Leads", "Lead settings");
+    await expect(main.getByRole("img", { name: /QR code/ })).toHaveCount(2);
+
+    await open("Instagram", "Brand collabs");
+    await page.getByLabel("Caption").fill("Two brands, one check-up.");
+    await page.getByLabel("Invite collaborators").fill("@sample_brand_5");
+    await page.getByRole("button", { name: "Post now", exact: true }).click();
+    const sent = main.getByRole("region", { name: "Invites you sent" });
+    await expect(sent).toContainText("@sample_brand_5: waiting for an answer");
+    await sent.getByRole("button", { name: "Accept as @sample_brand_5" }).click();
+    await expect(sent).toContainText("@sample_brand_5: accepted");
+  });
+
   test("the workflow runs step by step and its lead lands in the pipeline", async ({ page }) => {
     await page.goto("/showcase/workflow");
     await page.getByRole("button", { name: "Send the enquiry" }).click();
@@ -314,6 +405,24 @@ test.describe("sample builds", () => {
 });
 
 test.describe("sample admin", () => {
+  test("a sign-in pressed before the page is ready keeps the details out of the address", async ({ page }) => {
+    await page.route("**/_next/static/**/*.js*", async (route) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await route.continue();
+    });
+    // Answered here, so it doesn't count as a wrong try for the other tests.
+    await page.route("**/api/sample-admin/sign-in", (route) =>
+      route.fulfill({ status: 401, json: { ok: false, message: "That ID or password isn't right." } })
+    );
+    // The page has arrived and its scripts haven't.
+    await page.goto("/showcase/crm/admin", { waitUntil: "domcontentloaded" });
+    await page.getByLabel("Admin ID").fill("someone");
+    await page.getByLabel("Password").fill("not-the-password");
+    await page.getByLabel("Password").press("Enter");
+    await expect(page.locator(".anc-signin-error")).toHaveText("That ID or password isn't right.", { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/showcase\/crm\/admin$/);
+  });
+
   test("the sign-in page says to use the details we gave you, with a WhatsApp link", async ({ page }) => {
     await page.goto("/showcase/assistant/admin");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in to the Service chat assistant sample admin");
@@ -323,7 +432,7 @@ test.describe("sample admin", () => {
   });
 
   test("the panel, its page data and prefetch files can't be opened without signing in", async ({ request }) => {
-    for (const slug of ["assistant", "crm", "workflow"]) {
+    for (const slug of sampleSlugs) {
       for (const path of [
         `/showcase/${slug}/admin/panel`,
         `/showcase/${slug}/admin/panel.txt`,
@@ -416,7 +525,7 @@ test.describe("sample admin", () => {
     await expect(page.locator(".anc-step.is-stopped")).toHaveCount(1, { timeout: 10_000 });
   });
 
-  for (const slug of ["assistant", "crm", "workflow"]) {
+  for (const slug of sampleSlugs) {
     test(`the ${slug} admin has no accessibility violations and fits 320px`, async ({ page }) => {
       await signIn(page, slug);
       for (const tab of await page.getByRole("tab").all()) {
@@ -503,7 +612,15 @@ test.describe("search and AI readiness", () => {
     expect(response.headers()["content-type"]).toContain("text/plain");
     const text = await response.text();
     expect(text).toContain("# AgentNine Studio Automation Showcase");
-    for (const name of ["LumanGuide", "OmniCrew AI", "TableNine", "Service chat assistant", "Lead pipeline", "Enquiry workflow"])
+    for (const name of [
+      "LumanGuide",
+      "OmniCrew AI",
+      "TableNine",
+      "Service chat assistant",
+      "Lead pipeline",
+      "SyncNine",
+      "Enquiry workflow"
+    ])
       expect(text).toContain(name);
     expect(text).toContain("Sign-in needed");
     expect(text).toContain("paid separately");
@@ -549,7 +666,7 @@ test.describe("search and AI readiness", () => {
     const home = (await graphOf("/")).slice(4);
     expect(home.map((node) => node["@type"])).toEqual(["ItemList"]);
     const items: Node[] = home[0]?.itemListElement.map((element: Node) => element.item);
-    expect(items).toHaveLength(6);
+    expect(items).toHaveLength(7);
     for (const item of items) {
       const creators = JSON.stringify(item.creator);
       expect(creators).toContain(organizationId);
@@ -596,9 +713,9 @@ test.describe("search and AI readiness", () => {
 
   test("the home and section pages list their builds in a table with a caption and header scopes", async ({ page }) => {
     for (const [path, rows] of [
-      ["/", 6],
+      ["/", 7],
       ["/ai-assistants", 2],
-      ["/crm", 1],
+      ["/crm", 2],
       ["/workflow-automation", 3]
     ] as const) {
       await page.goto(path);
@@ -627,6 +744,7 @@ test.describe("search and AI readiness", () => {
       ["/crm/existing-or-custom-crm", "Can you work with the CRM we already use?"],
       ["/showcase/assistant", "It answers common questions from approved answers"],
       ["/showcase/crm", "Leads from the website form and WhatsApp on one board"],
+      ["/showcase/syncnine", "WhatsApp, Instagram and Facebook chats, leads, campaigns and posts in one place"],
       ["/showcase/workflow", "Send an enquiry and watch it get checked"]
     ] as const) {
       const html = await (await request.get(path)).text();

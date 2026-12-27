@@ -5,6 +5,7 @@ import { isUtr } from "@/lib/billing";
 import { supabaseSecretKey } from "@/lib/env";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { networkChecks, takeHits } from "@/lib/limiter";
+import { logProblem } from "@/lib/problem";
 import { requestIp } from "@/lib/staff";
 import { serviceClient } from "@/lib/supabase/server";
 
@@ -32,7 +33,7 @@ export async function claimPaidAction(_state: FormState, form: FormData): Promis
   }
   const { data, error } = await service.rpc("claim_invoice_paid", { p_invoice: id, p_key: key, p_utr: utr });
   if (error) {
-    console.error(`SyncNine Console: a payment claim failed (${error.code})`);
+    logProblem("a payment claim failed", { code: error.code });
     return failed("That didn't go through. Please try again.");
   }
   if (data === null) return failed("This payment link isn't valid.");

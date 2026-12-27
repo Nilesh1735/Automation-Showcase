@@ -75,3 +75,9 @@ test("pages carry the security headers", async ({ request }) => {
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["x-powered-by"]).toBeUndefined();
 });
+
+test("the health check answers anyone, and says only what is wrong", async ({ request }) => {
+  const response = await request.get("/api/health", { maxRedirects: 0 });
+  expect(response.status()).toBe(503);
+  expect(await response.json()).toEqual({ ok: false, problem: "database" });
+});

@@ -14,8 +14,8 @@ import { LogList } from "@/components/LogList";
 import { MetaAppBox } from "@/components/setup/MetaAppBox";
 import { Empty, param, Stats, ViewHead, when } from "@/components/ui";
 import { getConnection } from "@/lib/connections";
-import { weekDays } from "@/lib/domain";
-import { getSettings, timeZones } from "@/lib/settings";
+import { timeZones, weekDays } from "@/lib/domain";
+import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 
@@ -217,7 +217,7 @@ export default async function Page(props: PageProps<"/whatsapp/setup">) {
             />
             <label htmlFor="away-zone">Time zone</label>
             <select id="away-zone" name="time_zone" defaultValue={settings.time_zone}>
-              {timeZones().map((zone) => (
+              {timeZones(settings.time_zone).map((zone) => (
                 <option key={zone} value={zone}>
                   {zone}
                 </option>
@@ -253,7 +253,7 @@ export default async function Page(props: PageProps<"/whatsapp/setup">) {
           </ActionForm>
         </section>
       </div>
-      <LogList channel="whatsapp" area={param(query.area)} path="/whatsapp/setup" />
+      <LogList channel="whatsapp" area={param(query.area)} more={param(query.more)} path="/whatsapp/setup" />
     </div>
   );
 }

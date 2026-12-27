@@ -7,13 +7,14 @@ import { hubPageEntries, isListed, publicSections } from "@/lib/showcase";
  * as the sitemap's lastmod and a comparison page's "Updated" date. Change a page's date only when its content changes.
  */
 export const pageDates: Record<string, string> = {
-  "/": "2026-12-03",
+  "/": "2026-12-27",
   "/ai-assistants": "2026-12-03",
-  "/crm": "2026-12-03",
+  "/crm": "2026-12-27",
   "/crm/existing-or-custom-crm": "2026-12-03",
   "/workflow-automation": "2026-12-03",
   "/showcase/assistant": "2026-12-03",
   "/showcase/crm": "2026-12-03",
+  "/showcase/syncnine": "2026-12-27",
   "/showcase/workflow": "2026-12-03"
 };
 

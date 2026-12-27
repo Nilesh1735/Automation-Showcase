@@ -1,8 +1,13 @@
 import type { ClientRow } from "@/lib/console";
 
+export type Offer = { percent: number; places: number; used: number };
+
 /** The client's details, shared by the add form and the client page. */
-export function ClientFields({ client }: { client?: ClientRow }) {
+export function ClientFields({ client, offer }: { client?: ClientRow; offer: Offer }) {
   const id = client ? `client-${client.id}` : "new-client";
+  const has = client?.offer ?? false;
+  const cancelled = Boolean(client?.cancelled_at);
+  const full = offer.used >= offer.places;
   return (
     <>
       <label htmlFor={`${id}-name`}>Business name</label>
@@ -49,6 +54,25 @@ export function ClientFields({ client }: { client?: ClientRow }) {
         <option value="monthly">Monthly</option>
         <option value="yearly">Yearly</option>
       </select>
+      <label className="anc-check" htmlFor={`${id}-offer`}>
+        <input
+          id={`${id}-offer`}
+          name="offer"
+          type="checkbox"
+          defaultChecked={has}
+          disabled={!has && (full || cancelled)}
+          aria-describedby={`${id}-offer-help`}
+        />
+        Offer: {offer.percent}% off the monthly price
+      </label>
+      <p id={`${id}-offer-help`} className="anc-field-help">
+        {offer.used} of {offer.places} places used.{" "}
+        {cancelled
+          ? "Reopen the subscription first."
+          : full && !has
+            ? "Every place is taken."
+            : "Applies to new payment links until the subscription is cancelled."}
+      </p>
       <label htmlFor={`${id}-free`}>Free until (optional)</label>
       <input id={`${id}-free`} name="free_until" type="date" defaultValue={client?.free_until ?? ""} />
       {client && (

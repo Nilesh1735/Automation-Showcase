@@ -3,6 +3,7 @@ import { changePasswordAction } from "@/app/actions/auth";
 import { addStaffAction, changeRoleAction, removeStaffAction, saveWorkspaceAction } from "@/app/actions/team";
 import { ActionForm } from "@/components/ActionForm";
 import { Pill, ViewHead } from "@/components/ui";
+import { mustAnswer } from "@/lib/answers";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
@@ -15,7 +16,8 @@ const ghost = "anc-button anc-button-small anc-button-ghost";
 export default async function Page() {
   const staff = await requireStaff();
   const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const { data: team } = await supabase.from("staff").select("user_id, name, role").order("name");
+  const { data: team, error } = await supabase.from("staff").select("user_id, name, role").order("name");
+  mustAnswer({ error });
   const owner = staff.role === "owner";
   return (
     <div className="anc-social-view">

@@ -65,6 +65,20 @@ export default async function Page(props: PageProps<"/pay/[id]">) {
               <dt>Period</dt>
               <dd>{period}</dd>
             </div>
+            {payment.discount_percent > 0 && (
+              <>
+                <div>
+                  <dt>Price</dt>
+                  <dd>{rupees(payment.list_price_paise)}</dd>
+                </div>
+                <div>
+                  <dt>Discount</dt>
+                  <dd>
+                    {payment.discount_percent}% off, {rupees(payment.list_price_paise - payment.amount_paise)}
+                  </dd>
+                </div>
+              </>
+            )}
             <div>
               <dt>Amount</dt>
               <dd>{amount}</dd>

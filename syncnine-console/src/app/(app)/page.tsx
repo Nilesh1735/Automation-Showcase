@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { type PaymentWithClient, PaymentTable } from "@/components/PaymentRows";
+import { PaymentTable, type PaymentWithClient } from "@/components/PaymentRows";
 import { Empty, Notice, Pill, param, Stats, ViewHead } from "@/components/ui";
+import { mustAnswer } from "@/lib/answers";
 import { dateLabel, rupees, statusNames, statusTone } from "@/lib/billing";
 import { type ClientRow, clientColumns, getSettings, invoiceColumns, monthlyValue } from "@/lib/console";
 import { requireStaff } from "@/lib/staff";
@@ -13,7 +14,7 @@ export default async function Page(props: PageProps<"/">) {
   await requireStaff();
   const query = await props.searchParams;
   const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: clientData }, { data: claimData }] = await Promise.all([
+  const [{ data: clientData, error: clientError }, { data: claimData, error: claimError }] = await Promise.all([
     supabase.from("client_overview").select(clientColumns).order("name").limit(2000),
     supabase
       .from("invoices")
@@ -22,13 +23,14 @@ export default async function Page(props: PageProps<"/">) {
       .order("claimed_at")
       .limit(50)
   ]);
+  mustAnswer({ error: clientError }, { error: claimError });
   const clients = (clientData ?? []) as ClientRow[];
   const claims = (claimData ?? []) as unknown as PaymentWithClient[];
   const count = (...statuses: ClientRow["status"][]) => clients.filter((item) => statuses.includes(item.status)).length;
   const paying = clients.filter(
     (item) => item.status === "active" || item.status === "due" || item.status === "overdue"
   );
-  const values = paying.map((item) => monthlyValue(settings, item.cycle));
+  const values = paying.map((item) => monthlyValue(settings, item));
   const monthly = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const unpriced = values.some((value) => value === null);
   const attention = clients

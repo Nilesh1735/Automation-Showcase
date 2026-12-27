@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { markReadAction } from "@/app/actions/inbox";
+import { useReplies } from "@/components/inbox/InstantReplies";
 
 export type LogMessage = {
   id: string;
@@ -31,21 +32,28 @@ export function ChatLog({
   messages: LogMessage[];
 }) {
   const log = useRef<HTMLOListElement>(null);
-  const count = messages.length;
-  const last = messages.at(-1)?.id ?? "";
+  const first = messages[0]?.id ?? "";
+  const { sending } = useReplies();
+  const last = sending.at(-1)?.id ?? messages.at(-1)?.id ?? "";
+  const shown = useRef({ first: "", last: "", height: 0 });
 
   useEffect(() => {
     if (unread > 0) void markReadAction(conversationId);
   }, [conversationId, unread]);
 
   useEffect(() => {
-    if (log.current && count >= 0 && last !== null) log.current.scrollTop = log.current.scrollHeight;
-  }, [count, last]);
+    const box = log.current;
+    if (!box) return;
+    // A new message shows at the bottom. Earlier ones added on top leave the message being read where it is.
+    if (last !== shown.current.last) box.scrollTop = box.scrollHeight;
+    else if (first !== shown.current.first) box.scrollTop += box.scrollHeight - shown.current.height;
+    shown.current = { first, last, height: box.scrollHeight };
+  }, [first, last]);
 
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: the log scrolls, so keyboard users need to reach it (WCAG 2.1.1).
     <ol className="anc-chat-log" ref={log} aria-label={`Messages with ${name}`} aria-live="polite" tabIndex={0}>
-      {messages.length === 0 && <li className="anc-field-help">No messages yet.</li>}
+      {messages.length + sending.length === 0 && <li className="anc-field-help">No messages yet.</li>}
       {messages.map((message) => (
         <li
           key={message.id}
@@ -88,6 +96,14 @@ export function ChatLog({
             )}
           </span>
           {message.failed && <span className="anc-msg-meta">Not sent: {message.failed}</span>}
+        </li>
+      ))}
+      {sending.map((reply) => (
+        // Read out once, when the real message takes its place.
+        <li key={reply.id} className="anc-msg is-visitor" aria-hidden="true">
+          <span className="anc-msg-who">Team</span>
+          <span>{reply.text}</span>
+          <span className="anc-msg-meta">Sending</span>
         </li>
       ))}
     </ol>

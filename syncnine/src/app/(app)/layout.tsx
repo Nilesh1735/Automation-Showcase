@@ -1,6 +1,6 @@
 import { signOutAction } from "@/app/actions/auth";
-import { Brand } from "@/components/Brand";
 import { AppNav } from "@/components/AppNav";
+import { Brand } from "@/components/Brand";
 import { requireStaff } from "@/lib/staff";
 import { readSubscription } from "@/lib/subscription";
 import { pausedText, renewalBanner, stopsSending } from "@/lib/subscription-rules";

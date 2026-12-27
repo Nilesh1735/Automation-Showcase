@@ -2,7 +2,7 @@ import Link from "next/link";
 import { markPaidAction } from "@/app/actions/invoices";
 import { ActionForm } from "@/components/ActionForm";
 import { Pill, when } from "@/components/ui";
-import { dateLabel, invoiceNumber, invoiceStatusNames, rupees } from "@/lib/billing";
+import { dateLabel, discountNote, invoiceNumber, invoiceStatusNames, rupees } from "@/lib/billing";
 import { type InvoiceRow, timeZone } from "@/lib/console";
 
 export type PaymentWithClient = InvoiceRow & { clients: { name: string } | null };
@@ -43,7 +43,12 @@ export function PaymentTable({ rows, label }: { rows: PaymentWithClient[]; label
                 <td>
                   {dateLabel(row.period_start)} to {dateLabel(row.period_end)}
                 </td>
-                <td>{rupees(row.amount_paise)}</td>
+                <td>
+                  {rupees(row.amount_paise)}
+                  {row.discount_percent > 0 && (
+                    <span className="anc-table-sub">{discountNote(row.list_price_paise, row.discount_percent)}</span>
+                  )}
+                </td>
                 <td>
                   <Pill tone={row.status === "client_says_paid" ? "red" : row.status === "paid" ? "ink" : "plain"}>
                     {invoiceStatusNames[row.status]}

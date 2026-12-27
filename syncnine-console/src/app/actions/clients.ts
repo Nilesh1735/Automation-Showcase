@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { type Cycle, normalizePhone, normalizeSiteUrl } from "@/lib/billing";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { newLicenceKey, sha256Hex } from "@/lib/licence";
+import { logProblem } from "@/lib/problem";
 import { requireStaff } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
 
@@ -17,6 +18,7 @@ type Details = {
   email: string;
   site_url: string;
   cycle: Cycle;
+  offer: boolean;
   free_until: string | null;
   paid_until: string | null;
   notes: string;
@@ -35,6 +37,8 @@ function readDetails(form: FormData, withPaidUntil: boolean): Details | string {
   if (site === null) return "Enter the copy's address as https://name.example.com, or leave it empty.";
   const cycle = field(form, "cycle", 10);
   if (cycle !== "monthly" && cycle !== "yearly") return "Choose monthly or yearly.";
+  const offer = field(form, "offer", 5) === "on";
+  if (offer && cycle === "yearly") return "The offer is for monthly billing. Choose monthly, or untick the offer.";
   const freeUntil = field(form, "free_until", 10);
   if (freeUntil && !datePattern.test(freeUntil)) return "Check the free period's end date.";
   const paidUntil = withPaidUntil ? field(form, "paid_until", 10) : "";
@@ -46,11 +50,14 @@ function readDetails(form: FormData, withPaidUntil: boolean): Details | string {
     email,
     site_url: site,
     cycle,
+    offer,
     free_until: freeUntil || null,
     paid_until: paidUntil || null,
     notes: field(form, "notes", 2000)
   };
 }
+
+const offerFull = "Every place in the offer is taken. Untick the offer, or add places in Settings.";
 
 export async function addClientAction(_state: FormState, form: FormData): Promise<FormState> {
   const staff = await requireStaff();
@@ -59,11 +66,17 @@ export async function addClientAction(_state: FormState, form: FormData): Promis
   const supabase = await staffClient();
   const { paid_until: _unused, ...values } = details;
   const { data, error } = await supabase.from("clients").insert(values).select("id").single();
+  if (error?.message.includes("no places left")) return failed(offerFull);
   if (error || !data) {
-    console.error(`SyncNine Console: a client couldn't be added (${error?.code ?? "no row"})`);
+    logProblem("a client couldn't be added", { code: error?.code ?? "no row" });
     return failed();
   }
-  await supabase.from("events").insert({ client_id: data.id, actor: staff.userId, kind: "client_added" });
+  await supabase.from("events").insert({
+    client_id: data.id,
+    actor: staff.userId,
+    kind: "client_added",
+    detail: details.offer ? "On the offer" : ""
+  });
   redirect(`/clients/${data.id}`);
 }
 
@@ -77,8 +90,9 @@ export async function saveClientAction(_state: FormState, form: FormData): Promi
   const { data: before } = await supabase.from("clients").select("free_until, paid_until").eq("id", id).maybeSingle();
   if (!before) return failed("That client isn't here any more.");
   const { error } = await supabase.from("clients").update(details).eq("id", id);
+  if (error?.message.includes("no places left")) return failed(offerFull);
   if (error) {
-    console.error(`SyncNine Console: a client couldn't be saved (${error.code})`);
+    logProblem("a client couldn't be saved", { code: error.code });
     return failed();
   }
   const datesChanged = before.free_until !== details.free_until || before.paid_until !== details.paid_until;
@@ -148,7 +162,7 @@ export async function makeLicenceKeyAction(_state: KeyState, form: FormData): Pr
     .eq("id", id)
     .select("id");
   if (error || !data?.length) {
-    console.error(`SyncNine Console: a licence key couldn't be saved (${error?.code ?? "no row"})`);
+    logProblem("a licence key couldn't be saved", { code: error?.code ?? "no row" });
     return { error: "That didn't work. Please try again." };
   }
   await supabase.from("events").insert({ client_id: id, actor: staff.userId, kind: "key_made" });

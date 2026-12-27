@@ -1,3 +1,4 @@
+import { allRows } from "@/lib/answers";
 import { csvRows } from "@/lib/csv";
 import { isUuid } from "@/lib/forms";
 import { staffWithRole } from "@/lib/staff";
@@ -11,15 +12,21 @@ export async function GET(request: Request) {
   const db = serviceClient();
   const { data: campaign } = await db.from("campaigns").select("name").eq("id", id).maybeSingle();
   if (!campaign) return new Response("Not found", { status: 404 });
-  const { data } = await db
-    .from("campaign_recipients")
-    .select("phone, name, status, error, sent_at")
-    .eq("campaign_id", id)
-    .order("id")
-    .limit(10_000);
+  // A campaign has at most 10,000 people.
+  const rows = await allRows(
+    (from, to) =>
+      db
+        .from("campaign_recipients")
+        .select("phone, name, status, error, sent_at")
+        .eq("campaign_id", id)
+        .order("id")
+        .range(from, to),
+    10
+  );
+  if (!rows) return new Response("The report couldn't be read. Please try again.", { status: 503 });
   const body = csvRows([
     ["Number", "Name", "Status", "Error", "Sent at"],
-    ...(data ?? []).map((row) => [row.phone, row.name, row.status, row.error, row.sent_at])
+    ...rows.map((row) => [row.phone, row.name, row.status, row.error, row.sent_at])
   ]);
   const file =
     campaign.name

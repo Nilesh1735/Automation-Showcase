@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   cleanText,
-  findRule,
   fillReply,
+  findRule,
   guessColumns,
   isValidHours,
   isWithinHours,
@@ -20,6 +20,7 @@ import {
   ruleMatches,
   shiftMonth,
   shouldSendAway,
+  timeZones,
   utcToZonedInput,
   zonedTimeToUtc
 } from "@/lib/domain";
@@ -197,5 +198,16 @@ describe("calendar and time zones", () => {
     expect(zonedTimeToUtc("2026-07-01T09:00", "Europe/London")?.toISOString()).toBe("2026-07-01T08:00:00.000Z");
     expect(zonedTimeToUtc("not a time", "UTC")).toBeNull();
     expect(utcToZonedInput(new Date("2026-12-20T05:00:00Z"), "Asia/Kolkata")).toBe("2026-12-20T10:30");
+  });
+});
+
+describe("time zones in the settings", () => {
+  it("always lists the saved one, so saving the form can't move the workspace", () => {
+    for (const saved of ["Asia/Kolkata", "Asia/Calcutta", "UTC", "Europe/Kyiv"]) {
+      const zones = timeZones(saved);
+      expect(zones).toContain(saved);
+      expect(new Set(zones).size).toBe(zones.length);
+    }
+    expect(timeZones("Asia/Kolkata")).not.toContain("Asia/Calcutta");
   });
 });

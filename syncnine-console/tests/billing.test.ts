@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   copyRuns,
   dateLabel,
+  discountNote,
   invoiceNumber,
   isGstin,
   isUpiId,
   isUtr,
   normalizePhone,
   normalizeSiteUrl,
+  offerPrice,
   parseRupees,
   paymentMessage,
   payUrl,
@@ -40,6 +42,21 @@ describe("money", () => {
     expect(upiAmount(99900)).toBe("999.00");
     expect(upiAmount(5)).toBe("0.05");
     expect(upiAmount(-10)).toBe("0.00");
+  });
+});
+
+describe("offer", () => {
+  it("takes the percent off and rounds down to a whole rupee", () => {
+    expect(offerPrice(349900, 20)).toBe(279900);
+    expect(offerPrice(349900, 0)).toBe(349900);
+    expect(offerPrice(100000, 20)).toBe(80000);
+    expect(offerPrice(99950, 10)).toBe(89900);
+    expect(offerPrice(100, 90)).toBe(100);
+  });
+
+  it("says what the discount is, and nothing at full price", () => {
+    expect(discountNote(349900, 20)).toBe("20% off ₹3,499");
+    expect(discountNote(349900, 0)).toBe("");
   });
 });
 
@@ -137,6 +154,16 @@ describe("sharing", () => {
     });
     expect(text).toContain("1 Jan 2027 to 31 Jan 2027 is ₹999.");
     expect(text).toContain(link);
+    const offer = paymentMessage({
+      clientName: "Asha",
+      planName: "Basic",
+      amountPaise: 279900,
+      discount: discountNote(349900, 20),
+      periodStart: "2027-01-01",
+      periodEnd: "2027-01-31",
+      link
+    });
+    expect(offer).toContain("1 Jan 2027 to 31 Jan 2027 is ₹2,799 (20% off ₹3,499).");
     expect(whatsappLink("919876543210", "Hi & bye")).toBe("https://wa.me/919876543210?text=Hi%20%26%20bye");
     expect(whatsappLink("", "Hi")).toBe("https://wa.me/?text=Hi");
   });

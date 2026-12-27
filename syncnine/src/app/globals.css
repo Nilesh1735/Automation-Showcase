@@ -219,7 +219,8 @@ a.anc-live-media:hover { transform: translateY(-3px); border-color: var(--a9-lin
 .anc-chat { max-width: 760px; padding: 0; overflow: hidden; }
 .anc-chat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px 20px; border-bottom: 1px solid var(--a9-line); background: var(--a9-soft); }
 .anc-chat-head p { color: var(--a9-muted); font-size: 14px; }
-.anc .anc-chat-log { height: min(440px, 60vh); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }
+/* relative: its hidden words for screen readers stay inside it, or they stretch the page below. */
+.anc .anc-chat-log { position: relative; height: min(440px, 60vh); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }
 .anc .anc-chat-log.is-static { height: auto; max-height: 420px; }
 .anc-msg { max-width: 82%; display: grid; gap: 2px; padding: 10px 14px; border-radius: 16px; font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .anc-msg time { color: inherit; font-size: 12px; }
@@ -357,6 +358,7 @@ a.anc-live-media:hover { transform: translateY(-3px); border-color: var(--a9-lin
 .anc-social-table th, .anc-social-table td { font-size: 15px; }
 .anc-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .anc-row-actions .anc-button { min-height: 44px; padding: 0 12px; font-size: 13.5px; }
+.anc-rows > li > div.anc-row-actions { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; }
 .anc-table-tools { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
 .anc-table-card .anc-table-tools, .anc-table-card > .anc-table-search { margin-bottom: 14px; }
 .anc-table-search { width: 100%; max-width: 280px; }
@@ -504,17 +506,29 @@ a.anc-live-media:hover { transform: translateY(-3px); border-color: var(--a9-lin
 .anc-social-group a svg { flex: 0 0 auto; }
 .anc-social-group a > span:not(.anc-social-count) { flex: 1 1 auto; min-width: 0; }
 .anc-social-main:focus { outline: none; }
+/* A page's shape while it loads: still, so nothing moves for people who asked for less motion. */
+.anc-skeleton { display: block; max-width: 100%; border-radius: 14px; background: var(--a9-soft); }
+.anc-skeleton.is-title { width: 220px; height: 32px; }
+.anc-skeleton.is-line { width: min(420px, 70vw); height: 20px; margin-top: 8px; }
+.anc-skeleton.is-row { height: 76px; border: 1px solid var(--a9-line); }
 .anc-box { padding: clamp(18px, 2.4vw, 28px); border: 1px solid var(--a9-line); border-radius: 20px; background: #fff; }
 .anc-box h3 { margin-bottom: 10px; }
 .anc-box + .anc-box { margin-top: 0; }
 .anc-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .anc-copy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .anc-copy code { padding: 8px 12px; border: 1px solid var(--a9-line); border-radius: 12px; background: var(--a9-soft); font-size: 14px; overflow-wrap: anywhere; }
-.anc-msg-media { display: block; margin-top: 4px; max-width: 100%; border-radius: 12px; }
+/* A set shape, so the chat doesn't jump when a photo arrives. */
+.anc-msg-media { display: block; width: 260px; max-width: 100%; aspect-ratio: 4 / 3; margin-top: 4px; object-fit: contain; border-radius: 12px; background: var(--a9-soft); }
 .anc-msg-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .anc-msg.is-failed { border-color: var(--a9-red); }
 .anc-inbox-list a { width: 100%; display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--a9-line); border-radius: 14px; background: #fff; color: var(--a9-ink); }
 .anc-inbox-list a[aria-current="true"] { border-color: var(--a9-ink); box-shadow: inset 0 0 0 1px var(--a9-ink); }
+/* With the chat under the list, the list scrolls on its own so an open chat stays close. */
+@media (max-width: 1024px) {
+  .anc-social .anc-inbox-list { position: relative; max-height: 45vh; margin: -4px; padding: 4px; overflow-y: auto; }
+}
+.anc a:has(> .anc-link-busy) { opacity: 0.6; }
+.anc .anc-more { justify-self: start; margin-top: 12px; }
 .anc-pager { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .anc-file-input { min-height: 46px; padding: 10px 0; font-size: 15px; }
 .anc-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -557,3 +571,11 @@ a.anc-live-media:hover { transform: translateY(-3px); border-color: var(--a9-lin
   .anc-calendar-posts::after { content: "\2022"; color: var(--a9-red); font-weight: 600; }
   .anc-calendar-day { min-height: 56px; padding: 2px; }
 }
+
+/* Leads: long needs wrap in the narrow board columns; the QR code is the Console pay page's. */
+.anc-lead-card h3, .anc .anc-lead-need, .anc .anc-lead-meta { overflow-wrap: anywhere; }
+.anc-social .anc-column { padding: 8px; }
+.anc-social .anc-column ul, .anc-social .anc-lead-card { grid-template-columns: minmax(0, 1fr); }
+.anc-social .anc-lead-card .anc-pill, .anc-social .anc-lead-actions .anc-button { white-space: normal; }
+.anc-social .anc-lead-actions .anc-button { height: auto; padding-block: 6px; }
+.anc-qr { width: 224px; max-width: 100%; height: auto; padding: 8px; border: 1px solid var(--a9-line); border-radius: 12px; background: #fff; }

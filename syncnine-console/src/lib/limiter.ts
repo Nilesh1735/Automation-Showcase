@@ -1,4 +1,5 @@
 import { hmacSha256Hex } from "@/lib/crypto";
+import { logProblem } from "@/lib/problem";
 
 /**
  * Per-network limits for staff sign-in and session refreshes, counted exactly in the database by visitor_take
@@ -128,7 +129,7 @@ function readTake(data: unknown, client: RpcClient): VisitorPass | null {
       ok: true,
       release: async () => {
         const { error } = await client.rpc("visitor_release", { hit_ids: ids });
-        if (error) console.error(`SyncNine Console: a sign-in hit couldn't be given back: ${error.message}`);
+        if (error) logProblem("a sign-in hit couldn't be given back", { error: error.message });
       }
     };
   }
@@ -176,6 +177,15 @@ function takeLocalHit(kind: string, checks: Check[], now: number): VisitorPass |
   return null;
 }
 
+/** A sign-in that worked doesn't count, or a team signing in together from one place would lock itself out. */
+function giveBackLocalHit(kind: HitKind, checks: Check[], now: number) {
+  const minute = Math.floor(now / 60_000);
+  for (const check of checks) {
+    const entry = localHits.get(`${kind}|${check.visitor}`);
+    if (entry?.minute === minute && entry.count > 0) entry.count -= 1;
+  }
+}
+
 /** A memory-only count for public lookups that don't need the exact database count: true while under the limit. */
 export function memoryGate(kind: string, ip: string, perMinute: number, now = Date.now()) {
   const check: Check = { scope: "network", visitor: visitorNetwork(ip), limit: { perMinute, perHour: perMinute * 60 } };
@@ -219,8 +229,18 @@ export async function takeHits(
   } finally {
     clearTimeout(timer);
   }
+  if (pass?.ok) {
+    const { release } = pass;
+    return {
+      ok: true,
+      release: async () => {
+        giveBackLocalHit(kind, checks, now);
+        await release();
+      }
+    };
+  }
   if (pass) return pass;
-  console.error(`SyncNine Console: the ${kind} limit couldn't be checked (${problem}); refused.`);
+  logProblem("a limit couldn't be checked, so it was refused", { kind, error: problem });
   return { ok: false, scope: "busy", retryAfterSeconds: 60 };
 }
 

@@ -4,7 +4,14 @@ import { pausedMessage, sendingPaused } from "@/lib/subscription";
 
 export type GraphHost = "facebook" | "instagram";
 
-export type GraphError = { message: string; code: number; subcode: number; status: number };
+export type GraphError = {
+  message: string;
+  code: number;
+  subcode: number;
+  status: number;
+  /** Meta didn't answer in time, so it may or may not have done what was asked. */
+  timedOut?: boolean;
+};
 export type GraphResult<T> = { ok: true; data: T } | { ok: false; error: GraphError };
 
 type Options = {
@@ -83,7 +90,8 @@ export async function graph<T = Record<string, unknown>>(path: string, options: 
         status: 0,
         code: 0,
         subcode: 0,
-        message: timedOut ? "Meta didn't answer in time." : "Couldn't reach Meta."
+        message: timedOut ? "Meta didn't answer in time." : "Couldn't reach Meta.",
+        ...(timedOut ? { timedOut } : {})
       }
     };
   }
@@ -123,6 +131,28 @@ export async function graphList<T>(
     if (!after) break;
   }
   return { ok: true, data: items };
+}
+
+/**
+ * Why a message failed when the next one would fail too: Meta is down, a sending limit, the account or the template.
+ * null when it's about this one person or message. Codes from Meta's WhatsApp Cloud API error list.
+ */
+export type SendTrouble = "meta" | "limit" | "account" | "template";
+
+export function sendTrouble(error: GraphError): SendTrouble | null {
+  if (error.message === pausedMessage) return "account";
+  if (error.status === 0) return "meta";
+  if (error.status === 429 || [4, 80007, 130429, 131048].includes(error.code)) return "limit";
+  if ([132001, 132007, 132015, 132016].includes(error.code)) return "template";
+  if (
+    error.status === 401 ||
+    [3, 10, 190, 368, 131031, 131042, 131045].includes(error.code) ||
+    (error.code >= 200 && error.code < 300)
+  ) {
+    return "account";
+  }
+  if (error.status >= 500 || [2, 131016, 133004].includes(error.code)) return "meta";
+  return null;
 }
 
 /** A plain sentence for staff about a Graph error, with the fix where Meta's codes say what it is. */

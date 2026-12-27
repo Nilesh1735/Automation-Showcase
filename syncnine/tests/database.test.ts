@@ -110,6 +110,28 @@ describe("server helpers (secret key)", () => {
   });
 });
 
+describe("collab posts", () => {
+  it("takes up to three collaborators on Instagram photos, reels and carousels only", async () => {
+    await as("service_role", null, async () => {
+      const post = (channel: string, kind: string, names: string) =>
+        attempt("insert into public.posts (channel, kind, collaborators) values ($1, $2, $3::text[])", [
+          channel,
+          kind,
+          names
+        ]);
+      expect((await post("instagram", "photo", "{one,two,three}")).error).toBe("");
+      expect((await post("instagram", "photo", "{one,two,three,four}")).ok).toBe(false);
+      expect((await post("instagram", "story", "{one}")).ok).toBe(false);
+      expect((await post("facebook", "photo", "{one}")).ok).toBe(false);
+      expect((await post("facebook", "text", "{}")).error).toBe("");
+      expect(
+        (await attempt("insert into public.posts (channel, kind, paid_partnership) values ('facebook', 'photo', true)"))
+          .ok
+      ).toBe(false);
+    });
+  });
+});
+
 describe("signed out", () => {
   it("reads nothing and calls no helpers", async () => {
     await as("anon", null, async () => {

@@ -10,7 +10,8 @@ import {
 import { ActionForm } from "@/components/ActionForm";
 import { FlowBuilder } from "@/components/FlowBuilder";
 import { Empty, Notice, Pill, ViewHead, when } from "@/components/ui";
-import { flowCategoryNames, type FlowCategory } from "@/lib/flows";
+import { mustAnswer } from "@/lib/answers";
+import { type FlowCategory, flowCategoryNames } from "@/lib/flows";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
 import { staffClient } from "@/lib/supabase/server";
@@ -22,7 +23,7 @@ const ghost = "anc-button anc-button-small anc-button-ghost";
 export default async function Page() {
   await requireAdmin();
   const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: flows }, { data: sessions }, { data: connection }] = await Promise.all([
+  const [{ data: flows, error }, { data: sessions }, { data: connection }] = await Promise.all([
     supabase
       .from("flows")
       .select("id, meta_id, name, category, status, errors, created_at")
@@ -34,6 +35,7 @@ export default async function Page() {
       .limit(50),
     supabase.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle()
   ]);
+  mustAnswer({ error });
   const list = flows ?? [];
   const published = list.filter((flow) => flow.status === "PUBLISHED");
   const now = new Date();

@@ -1,8 +1,8 @@
 import "server-only";
 import { consoleUrl, licenseKey } from "@/lib/env";
 import { addLog } from "@/lib/logs";
-import { serviceClient } from "@/lib/supabase/server";
 import { readLicenceAnswer, type Subscription, stopsSending } from "@/lib/subscription-rules";
+import { serviceClient } from "@/lib/supabase/server";
 
 /**
  * A copy sold as a subscription has CONSOLE_URL and LICENSE_KEY set. It checks in with the SyncNine Console every
