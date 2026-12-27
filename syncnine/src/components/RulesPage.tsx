@@ -83,7 +83,7 @@ export async function RulesPage({
   const posts = await recentPosts(channel, settings.time_zone);
   const now = new Date();
   const path = paths[channel];
-  const describe = (rule: RuleDraft) => {
+  const summarise = (rule: RuleDraft) => {
     const on = rule.trigger === "comment" ? "A comment" : "A message";
     const what = rule.keywords.length === 0 ? "anything" : `${matchNames[rule.match]} ${rule.keywords.join(", ")}`;
     const sends =
@@ -125,7 +125,7 @@ export async function RulesPage({
                   {rule.active ? <Pill tone="ink">On</Pill> : <Pill>Off</Pill>}
                   {rule.followers_only && <Pill>Followers only</Pill>}
                   {rule.save_lead && <Pill>Saves a lead</Pill>}
-                  <span className="anc-table-sub">{describe(rule)}</span>
+                  <span className="anc-table-sub">{summarise(rule)}</span>
                 </span>
                 <span className="anc-row-actions">
                   {index > 0 && (
