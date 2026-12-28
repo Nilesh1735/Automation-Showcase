@@ -9,6 +9,7 @@ import {
   saveConnection,
   whatsappAccount
 } from "@/lib/connections";
+import { serviceClient } from "@/lib/db/server";
 import { isValidHours, normalizePhone, type OpeningDay, timeZones, weekDays } from "@/lib/domain";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
@@ -16,7 +17,6 @@ import { explainGraphError } from "@/lib/meta/graph";
 import { listTemplates, phoneNumberInfo, subscribeApp, subscribedApps } from "@/lib/meta/whatsapp";
 import { getSettings } from "@/lib/settings";
 import { staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 
 const numericId = /^\d{5,25}$/;
 const adminsOnly = "Only owners and admins can change this.";

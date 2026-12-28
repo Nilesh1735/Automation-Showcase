@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, type ReactNode, startTransition, useActionState, useEffect, useRef } from "react";
+import { CopyText } from "@/components/CopyText";
 import { answered, keepFields } from "@/lib/answered";
 import type { FormState } from "@/lib/forms";
 
@@ -81,6 +82,7 @@ export function ActionForm({
       <p className={`anc-feedback${state.error ? " is-error" : ""}`} role="status">
         {state.error || state.done || ""}
       </p>
+      {state.link && <CopyText label="Link" value={state.link} />}
     </form>
   );
 }

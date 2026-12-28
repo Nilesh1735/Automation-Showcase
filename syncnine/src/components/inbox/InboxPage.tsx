@@ -11,12 +11,12 @@ import { MediaPicker } from "@/components/MediaPicker";
 import { TemplateFields } from "@/components/TemplateFields";
 import { Empty, MoreLink, Notice, Pill, param, ViewHead, when } from "@/components/ui";
 import { listSteps, mustAnswer } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import { type Channel, channelNames, isReplyDue, replyWindow, safeSearch } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
 import { openStages } from "@/lib/leads";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 import { templateOptions } from "@/lib/template-options";
 
 const heads: Record<Channel, { title: string; text: string; path: string; settings: string }> = {
@@ -52,7 +52,7 @@ type ContactRow = {
   opted_out: boolean;
   is_lead: boolean;
 };
-/** How many chats and messages each "Show older" adds. Supabase answers at most 1,000 rows. */
+/** How many chats and messages each "Show older" adds. */
 const chatStep = 100;
 const messageStep = 150;
 
@@ -80,7 +80,7 @@ export async function InboxPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const query = await searchParams;
-  const [staff, settings, supabase] = await Promise.all([requireStaff(), getSettings(), staffClient()]);
+  const [staff, settings, db] = await Promise.all([requireStaff(), getSettings(), staffClient()]);
   const now = new Date();
   const head = heads[channel];
   const status = (param(query.status) in statusNames ? param(query.status) : "all") as Status | "all";
@@ -91,7 +91,7 @@ export async function InboxPage({
   const messageSteps = listSteps(param(query.older), 6);
   const messageLimit = messageSteps * messageStep;
 
-  let listQuery = supabase
+  let listQuery = db
     .from("conversations")
     .select(
       "id, status, unread, assignee, last_customer_at, last_message_at, last_preview, contacts!inner(id, external_id, name, username, opted_in, opted_out, is_lead)"
@@ -106,7 +106,7 @@ export async function InboxPage({
     });
   }
   const countFor = (value: Status | "all") => {
-    const base = supabase.from("conversations").select("id", { count: "exact", head: true }).eq("channel", channel);
+    const base = db.from("conversations").select("id", { count: "exact", head: true }).eq("channel", channel);
     return value === "all" ? base : base.eq("status", value);
   };
   const [{ data: rows, error }, all, open, pending, resolved, { data: team }, { data: connection }] = await Promise.all(
@@ -116,8 +116,8 @@ export async function InboxPage({
       countFor("open"),
       countFor("pending"),
       countFor("resolved"),
-      supabase.from("staff").select("user_id, name").order("name"),
-      supabase.from("connections").select("connected").eq("kind", channel).maybeSingle()
+      db.from("staff").select("user_id, name").order("name"),
+      db.from("connections").select("connected").eq("kind", channel).maybeSingle()
     ]
   );
   mustAnswer({ error });
@@ -130,7 +130,7 @@ export async function InboxPage({
   const list = (rows ?? []) as unknown as ConversationRow[];
   let active = list.find((item) => item.id === selectedId) ?? null;
   if (!active && isUuid(selectedId)) {
-    const { data } = await supabase
+    const { data } = await db
       .from("conversations")
       .select(
         "id, status, unread, assignee, last_customer_at, last_message_at, last_preview, contacts!inner(id, external_id, name, username, opted_in, opted_out, is_lead)"
@@ -167,23 +167,23 @@ export async function InboxPage({
   };
   if (active) {
     const [{ data: messageRows, error: messagesError }, templates, flows, { data: lead }] = await Promise.all([
-      supabase
+      db
         .from("messages")
         .select("id, direction, sender, kind, body, media, note, status, error, created_at")
         .eq("conversation_id", active.id)
         .order("created_at", { ascending: false })
         .limit(messageLimit),
       channel === "whatsapp"
-        ? supabase
+        ? db
             .from("templates")
             .select("id, name, language, category, status, components")
             .eq("status", "APPROVED")
             .order("name")
         : Promise.resolve({ data: [] }),
       channel === "whatsapp"
-        ? supabase.from("flows").select("id, name").eq("status", "PUBLISHED").order("name")
+        ? db.from("flows").select("id, name").eq("status", "PUBLISHED").order("name")
         : Promise.resolve({ data: [] }),
-      supabase
+      db
         .from("leads")
         .select("id")
         .eq("contact_id", active.contacts.id)

@@ -2,13 +2,13 @@
 
 import { refresh } from "next/cache";
 import { metaApp, whatsappAccount } from "@/lib/connections";
+import { serviceClient } from "@/lib/db/server";
 import { done, type FormState, failed, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
 import { explainGraphError } from "@/lib/meta/graph";
 import { createTemplate, deleteTemplate, listTemplates, uploadTemplateSample } from "@/lib/meta/whatsapp";
 import { staffWithRole } from "@/lib/staff";
 import { heldLimitText, readMedia } from "@/lib/storage";
-import { serviceClient } from "@/lib/supabase/server";
 import {
   type ButtonInput,
   type HeaderFormat,

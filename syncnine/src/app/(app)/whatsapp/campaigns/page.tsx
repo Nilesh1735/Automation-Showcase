@@ -11,11 +11,11 @@ import { CampaignBuilder } from "@/components/CampaignBuilder";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { Empty, MoreLink, Notice, Pill, param, Stats, ViewHead, when } from "@/components/ui";
 import { listSteps, mustAnswer } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import { utcToZonedInput } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 import { templateOptions } from "@/lib/template-options";
 
 export const metadata: Metadata = { title: "Bulk campaigns" };
@@ -31,25 +31,25 @@ const statusNames: Record<string, string> = {
 export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
   await requireAdmin();
   const query = await props.searchParams;
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
   const steps = listSteps(param(query.more), 10);
   const [{ data: campaigns, error }, { data: templates }, { data: connection }] = await Promise.all([
-    supabase
+    db
       .from("campaigns")
       .select("id, name, status, send_at, finished_at, created_at, hold_until, hold_reason, templates(name)")
       .order("created_at", { ascending: false })
       .limit(steps * 30),
-    supabase
+    db
       .from("templates")
       .select("id, name, language, category, status, components")
       .eq("status", "APPROVED")
       .order("name"),
-    supabase.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle()
+    db.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle()
   ]);
   mustAnswer({ error });
   const list = campaigns ?? [];
   const { data: stats } = list.length
-    ? await supabase.rpc("campaign_stats", { p_ids: list.map((item) => item.id) })
+    ? await db.rpc("campaign_stats", { p_ids: list.map((item) => item.id) })
     : { data: [] as { campaign_id: string; status: string; total: number }[] };
   const counts = (campaignId: string) => {
     const get = (status: string) =>
@@ -67,7 +67,7 @@ export default async function Page(props: PageProps<"/whatsapp/campaigns">) {
   const selectedId = param(query.campaign);
   const selected = isUuid(selectedId) ? list.find((item) => item.id === selectedId) : undefined;
   const { data: recipients } = selected
-    ? await supabase
+    ? await db
         .from("campaign_recipients")
         .select("id, phone, name, status, error, sent_at")
         .eq("campaign_id", selected.id)

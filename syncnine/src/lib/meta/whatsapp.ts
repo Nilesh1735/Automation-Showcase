@@ -1,6 +1,7 @@
 import "server-only";
 import { readCappedBytes } from "@/lib/body";
 import type { WhatsAppAccount } from "@/lib/connections";
+import { graphHosts } from "@/lib/env";
 import { graph, graphList } from "@/lib/meta/graph";
 import type { TemplateComponent } from "@/lib/templates";
 
@@ -172,6 +173,9 @@ export function uploadMedia(account: WhatsAppAccount, file: Blob, filename: stri
 export function isMetaFileUrl(value: string) {
   try {
     const url = new URL(value);
+    // The tests' stand-in for Meta, on this computer.
+    const { facebook } = graphHosts();
+    if (facebook.startsWith("http://") && url.origin === facebook) return true;
     return (
       url.protocol === "https:" &&
       /(^|\.)(fbsbx\.com|facebook\.com|fbcdn\.net|whatsapp\.net)$/.test(url.hostname) &&

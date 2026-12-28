@@ -5,11 +5,11 @@ import { type RuleDraft, RuleFields } from "@/components/RuleFields";
 import { Empty, MoreLink, Notice, Pill, param, ViewHead, when } from "@/components/ui";
 import { listSteps, mustAnswer } from "@/lib/answers";
 import { facebookAccount, instagramAccount } from "@/lib/connections";
+import { staffClient } from "@/lib/db/server";
 import { type Channel, channelNames } from "@/lib/domain";
 import { facebookPosts, instagramPosts } from "@/lib/meta/social";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 import { templateOptions } from "@/lib/template-options";
 
 const paths: Record<Channel, string> = {
@@ -47,32 +47,32 @@ export async function RulesPage({
   await requireAdmin();
   const query = await searchParams;
   const steps = listSteps(param(query.more), 10);
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
   const [{ data: rules, error }, { data: log }, templates, flows, { data: connection }] = await Promise.all([
-    supabase
+    db
       .from("rules")
       .select(
         "id, trigger, name, keywords, match, action, reply, private_reply, template_id, flow_id, post_ids, followers_only, save_lead, position, active"
       )
       .eq("channel", channel)
       .order("position"),
-    supabase
+    db
       .from("rule_log")
       .select("id, rule_name, outcome, detail, created_at")
       .eq("channel", channel)
       .order("id", { ascending: false })
       .limit(steps * 50),
     channel === "whatsapp"
-      ? supabase
+      ? db
           .from("templates")
           .select("id, name, language, category, status, components")
           .eq("status", "APPROVED")
           .order("name")
       : Promise.resolve({ data: [] }),
     channel === "whatsapp"
-      ? supabase.from("flows").select("id, name").eq("status", "PUBLISHED").order("name")
+      ? db.from("flows").select("id, name").eq("status", "PUBLISHED").order("name")
       : Promise.resolve({ data: [] }),
-    supabase.from("connections").select("connected").eq("kind", channel).maybeSingle()
+    db.from("connections").select("connected").eq("kind", channel).maybeSingle()
   ]);
   mustAnswer({ error });
   const list = (rules ?? []) as (RuleDraft & { position: number; active: boolean })[];

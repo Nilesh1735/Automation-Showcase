@@ -1,10 +1,12 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { directoryClient, serviceClient } from "@/lib/db/server";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
 import { staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
+import { currentWorkspace } from "@/lib/workspace";
+import { passwordLink } from "@/lib/workspaces";
 
 const roles = new Set(["owner", "admin", "agent"]);
 const ownerOnly = "Only the owner can change the team.";
@@ -22,17 +24,17 @@ export async function addStaffAction(_: FormState, form: FormData): Promise<Form
   if (!roles.has(role)) return failed("Choose a role.");
   if (password.length < 10 || password.length > 200)
     return failed("Give them a first password of at least 10 characters.");
-  const db = serviceClient();
-  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error || !data.user) {
-    return failed(
-      error?.status === 422 ? "That email already has an account." : "The account couldn't be made. Please try again."
-    );
-  }
-  const { error: staffError } = await db.from("staff").insert({ user_id: data.user.id, name, role });
-  if (staffError) {
-    await db.auth.admin.deleteUser(data.user.id);
-    return failed();
+  const workspace = await currentWorkspace();
+  const taken = "That email already has an account.";
+  const { data: ours, error: directoryError } = await directoryClient().rpc("claim_login", { email, workspace });
+  if (directoryError) return failed("The account couldn't be made. Please try again.");
+  if (!ours) return failed(taken);
+  const { error } = await serviceClient().rpc("add_account", { email, name, role, password });
+  // Already on this team: the email stays theirs.
+  if (error?.code === "23505") return failed(taken);
+  if (error) {
+    await directoryClient().rpc("release_login", { email, workspace });
+    return failed("The account couldn't be made. Please try again.");
   }
   await addLog("system", `${name} was added to the team as ${role}.`);
   refresh();
@@ -61,11 +63,25 @@ export async function removeStaffAction(_: FormState, form: FormData): Promise<F
   if (id === owner.userId) return failed("You can't remove yourself.");
   const db = serviceClient();
   const { data: member } = await db.from("staff").select("name").eq("user_id", id).maybeSingle();
-  const { error } = await db.auth.admin.deleteUser(id);
+  const { data: email, error } = await db.rpc("remove_account", { user_id: id });
   if (error) return failed();
+  // Their email can now join another business.
+  if (email) await directoryClient().rpc("release_login", { email, workspace: await currentWorkspace() });
   await addLog("system", `${member?.name ?? "A team member"} was removed from the team.`);
   refresh();
   return done("Removed. They can't sign in any more.");
+}
+
+/** A one-time link for someone who forgot their password. The owner passes it on. */
+export async function passwordLinkAction(_: FormState, form: FormData): Promise<FormState> {
+  if (!(await staffWithRole("owner"))) return failed(ownerOnly);
+  const id = form.get("member");
+  if (!isUuid(id)) return failed("That person wasn't found.");
+  const { data: member, error } = await serviceClient().from("staff").select("name").eq("user_id", id).maybeSingle();
+  if (error) return failed();
+  if (!member) return failed("That person wasn't found.");
+  const link = await passwordLink(await currentWorkspace(), id);
+  return { ...done(`Send this to ${member.name}. It works once, for two days.`), link };
 }
 
 /** The business name and how soon a chat counts as waiting too long. */

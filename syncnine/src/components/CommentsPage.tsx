@@ -5,6 +5,7 @@ import { LiveRefresh } from "@/components/LiveRefresh";
 import { Empty, MoreLink, Notice, Pill, param, ViewHead, when } from "@/components/ui";
 import { listSteps } from "@/lib/answers";
 import { facebookAccount, instagramAccount } from "@/lib/connections";
+import { staffClient } from "@/lib/db/server";
 import { httpsLink } from "@/lib/links";
 import { explainGraphError } from "@/lib/meta/graph";
 import {
@@ -17,7 +18,6 @@ import {
 } from "@/lib/meta/social";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 type Social = "facebook" | "instagram";
 const ghost = "anc-button anc-button-small anc-button-ghost";
@@ -50,13 +50,13 @@ export async function CommentsPage({
 }) {
   const staff = await requireStaff();
   const query = await searchParams;
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
   const data = await load(channel, param(query.post));
   const path = `/${channel}/comments`;
   const now = new Date();
   const name = channel === "facebook" ? "Facebook" : "Instagram";
   const steps = listSteps(param(query.more), 10);
-  const { data: recent } = await supabase
+  const { data: recent } = await db
     .from("comments")
     .select("meta_id, post_meta_id, author_name, body, created_at, hidden, private_replied")
     .eq("channel", channel)
@@ -64,7 +64,7 @@ export async function CommentsPage({
     .order("created_at", { ascending: false })
     .limit(steps * 15);
   const { data: localRows } = data?.chosen
-    ? await supabase.from("comments").select("meta_id, private_replied").eq("post_meta_id", data.chosen.id)
+    ? await db.from("comments").select("meta_id, private_replied").eq("post_meta_id", data.chosen.id)
     : { data: [] };
   const privateDone = new Set((localRows ?? []).filter((row) => row.private_replied).map((row) => row.meta_id));
 

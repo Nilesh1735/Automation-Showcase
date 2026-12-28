@@ -14,10 +14,10 @@ import { LogList } from "@/components/LogList";
 import { MetaAppBox } from "@/components/setup/MetaAppBox";
 import { Empty, param, Stats, ViewHead, when } from "@/components/ui";
 import { getConnection } from "@/lib/connections";
+import { staffClient } from "@/lib/db/server";
 import { timeZones, weekDays } from "@/lib/domain";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "WhatsApp API setup" };
 
@@ -26,27 +26,19 @@ const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 export default async function Page(props: PageProps<"/whatsapp/setup">) {
   await requireAdmin();
   const query = await props.searchParams;
-  const [connection, settings, supabase] = await Promise.all([getConnection("whatsapp"), getSettings(), staffClient()]);
+  const [connection, settings, db] = await Promise.all([getConnection("whatsapp"), getSettings(), staffClient()]);
   const { details } = connection;
   const now = new Date();
   const [{ data: optedOut }, optedOutCount, optedInCount] = await Promise.all([
-    supabase
+    db
       .from("contacts")
       .select("id, external_id, name")
       .eq("channel", "whatsapp")
       .eq("opted_out", true)
       .order("created_at", { ascending: false })
       .limit(50),
-    supabase
-      .from("contacts")
-      .select("id", { count: "exact", head: true })
-      .eq("channel", "whatsapp")
-      .eq("opted_out", true),
-    supabase
-      .from("contacts")
-      .select("id", { count: "exact", head: true })
-      .eq("channel", "whatsapp")
-      .eq("opted_in", true)
+    db.from("contacts").select("id", { count: "exact", head: true }).eq("channel", "whatsapp").eq("opted_out", true),
+    db.from("contacts").select("id", { count: "exact", head: true }).eq("channel", "whatsapp").eq("opted_in", true)
   ]);
 
   return (

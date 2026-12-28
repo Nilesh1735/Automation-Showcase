@@ -1,6 +1,6 @@
-// One SyncNine copy on Cloudflare Workers, built with OpenNext from this folder. Copy this file per client and change
-// "name", the route and SITE_URL. Secrets (SUPABASE_SECRET_KEY, SYNCNINE_ENCRYPTION_KEY, CRON_SECRET) are set on the
-// Worker with `npx wrangler secret put NAME`, never here.
+// SyncNine on Cloudflare Workers, built with OpenNext from this folder. This one copy serves every client: each has its
+// own database and files. Secrets (SYNCNINE_ENCRYPTION_KEY, CRON_SECRET, STUDIO_KEY) are set on the Worker with
+// `npx wrangler secret put NAME`, never here.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "syncnine",
@@ -9,6 +9,16 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "syncnine" }],
+  // For each client a database (Workspace) and their photos, videos and other files (Files), and the list of clients
+  // (Directory). Cloudflare makes each when it's first used.
+  "durable_objects": {
+    "bindings": [
+      { "name": "WORKSPACES", "class_name": "Workspace" },
+      { "name": "FILES", "class_name": "Files" },
+      { "name": "DIRECTORY", "class_name": "Directory" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Workspace", "Files", "Directory"] }],
   "routes": [{ "pattern": "syncnine.automation.agentninestudio.com", "custom_domain": true }],
   // Every minute: due campaign messages, due posts, Instagram videos still processing; hourly tidy-up and token renewal.
   "triggers": { "crons": ["* * * * *"] },
@@ -21,11 +31,11 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.05 }
   },
   "vars": {
-    // NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY go in .env.production before the build,
-    // because Next.js writes them into the browser code then.
     "SITE_URL": "https://syncnine.automation.agentninestudio.com",
+    // Where clients' subscriptions are kept.
+    "CONSOLE_URL": "https://console.automation.agentninestudio.com",
     "CAMPAIGN_BATCH_SIZE": "40",
-    // Outside calls one run may make: 50 on Workers Free, 10000 on Workers Paid (src/lib/call-budget.ts).
+    // Calls to Meta one run may make: 50 on Workers Free, 10000 on Workers Paid (src/lib/call-budget.ts).
     "SUBREQUEST_LIMIT": "50"
   }
 }

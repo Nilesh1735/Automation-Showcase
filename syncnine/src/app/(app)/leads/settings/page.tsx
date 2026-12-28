@@ -12,10 +12,10 @@ import { AssignFields } from "@/components/leads/AssignFields";
 import { LinkQr } from "@/components/leads/LinkQr";
 import { Empty, Notice, Pill, ViewHead } from "@/components/ui";
 import type { WhatsAppDetails } from "@/lib/connections";
+import { staffClient } from "@/lib/db/server";
 import { getLeadSettings } from "@/lib/lead-settings";
 import { defaultStageNames, leadStages, linkMessage, linkUrl } from "@/lib/leads";
 import { requireAdmin } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Lead settings" };
 
@@ -23,15 +23,15 @@ const ghost = "anc-button anc-button-small anc-button-ghost";
 
 export default async function Page() {
   await requireAdmin();
-  const [leadSettings, supabase] = await Promise.all([getLeadSettings(), staffClient()]);
+  const [leadSettings, db] = await Promise.all([getLeadSettings(), staffClient()]);
   const [{ data: links }, { data: team }, { data: whatsapp }] = await Promise.all([
-    supabase
+    db
       .from("lead_links")
       .select("id, name, code, message, active, leads(count)")
       .order("created_at", { ascending: false })
       .limit(100),
-    supabase.from("staff").select("user_id, name").order("name"),
-    supabase.from("connections").select("connected, details").eq("kind", "whatsapp").maybeSingle()
+    db.from("staff").select("user_id, name").order("name"),
+    db.from("connections").select("connected, details").eq("kind", "whatsapp").maybeSingle()
   ]);
   const list = (links ?? []) as unknown as {
     id: string;

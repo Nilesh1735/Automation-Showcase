@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { facebookAccount, instagramAccount } from "@/lib/connections";
+import { serviceClient } from "@/lib/db/server";
 import { done, type FormState, failed, field } from "@/lib/forms";
 import { explainGraphError } from "@/lib/meta/graph";
 import {
@@ -14,7 +15,6 @@ import {
 } from "@/lib/meta/social";
 import { sendPrivateReply } from "@/lib/outbound";
 import { requireStaff } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 
 const metaId = /^[0-9_]{5,80}$/;
 type Social = "facebook" | "instagram";

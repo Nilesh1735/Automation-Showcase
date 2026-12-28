@@ -1,8 +1,8 @@
 import "server-only";
+import { serviceClient } from "@/lib/db/server";
 import { field, isUuid, uploadedFiles } from "@/lib/forms";
 import type { TemplateRow } from "@/lib/outbound";
 import { signedMediaUrl } from "@/lib/storage";
-import { serviceClient } from "@/lib/supabase/server";
 import { templateShape } from "@/lib/templates";
 
 /** Reads a template choice and its values from a form. */
@@ -24,7 +24,6 @@ export async function readTemplateChoice(form: FormData) {
     const [file] = uploadedFiles(form, "header", 1);
     if (!file) return { error: "Choose the header file." } as const;
     const link = await signedMediaUrl(file.path, 86_400);
-    if (!link) return { error: "The header file didn't finish uploading. Please choose it again." } as const;
     header = {
       type: shape.headerFormat === "IMAGE" ? "image" : shape.headerFormat === "VIDEO" ? "video" : "document",
       link

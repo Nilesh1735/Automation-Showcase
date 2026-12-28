@@ -1,7 +1,7 @@
 import "server-only";
+import { serviceClient } from "@/lib/db/server";
 import type { Channel } from "@/lib/domain";
 import { logProblem } from "@/lib/problem";
-import { serviceClient } from "@/lib/supabase/server";
 
 export const logAreas = [
   "campaign",

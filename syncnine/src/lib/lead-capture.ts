@@ -1,8 +1,8 @@
 import "server-only";
+import { serviceClient } from "@/lib/db/server";
 import type { Channel } from "@/lib/domain";
 import type { LeadSource } from "@/lib/leads";
 import { addLog } from "@/lib/logs";
-import { serviceClient } from "@/lib/supabase/server";
 
 type Person =
   | { contactId: string }

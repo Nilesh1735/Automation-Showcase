@@ -4,13 +4,13 @@ import { LiveRefresh } from "@/components/LiveRefresh";
 import { PostList, type PostListRow } from "@/components/PostList";
 import { param, ViewHead } from "@/components/ui";
 import { mustAnswer } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import { dateKey, monthGrid, parseMonth, shiftMonth, zonedTimeToUtc } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
 import { postColumns } from "@/lib/posts-query";
 import { postKindNames } from "@/lib/publishing";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Content calendar" };
 
@@ -25,7 +25,7 @@ const key = ({ year, month }: { year: number; month: number }) => `${year}-${Str
 export default async function Page(props: PageProps<"/posts/calendar">) {
   await requireAdmin();
   const query = await props.searchParams;
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
   const now = new Date();
   const month = parseMonth(param(query.month), now, settings.time_zone);
   const days = monthGrid(month.year, month.month);
@@ -33,7 +33,7 @@ export default async function Page(props: PageProps<"/posts/calendar">) {
   const end = new Date(
     (zonedTimeToUtc(`${days[days.length - 1]}T00:00`, settings.time_zone) ?? now).getTime() + 24 * 3600_000
   );
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("posts")
     .select(postColumns)
     .neq("status", "draft")

@@ -1,11 +1,11 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { serviceClient } from "@/lib/db/server";
 import { type Channel, type MatchMode, parseKeywords, regexProblem } from "@/lib/domain";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
 import { staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 import { type TemplateComponent, templateShape } from "@/lib/templates";
 
 const adminsOnly = "Only owners and admins can change rules.";

@@ -1,5 +1,5 @@
-/** What a form's server action answers: an error to show, or a line saying it worked. */
-export type FormState = { error: string; done?: string; at?: number };
+/** What a form's server action answers: an error to show, or a line saying it worked, with a link to pass on if any. */
+export type FormState = { error: string; done?: string; at?: number; link?: string };
 
 export const failed = (error = "That didn't save. Please try again."): FormState => ({ error, at: Date.now() });
 export const done = (message: string): FormState => ({ error: "", done: message, at: Date.now() });

@@ -4,10 +4,10 @@ import { directTemplateAction, directTextAction } from "@/app/actions/inbox";
 import { ActionForm } from "@/components/ActionForm";
 import { TemplateFields } from "@/components/TemplateFields";
 import { Empty, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { staffClient } from "@/lib/db/server";
 import { isUuid } from "@/lib/forms";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 import { templateOptions } from "@/lib/template-options";
 
 export const metadata: Metadata = { title: "Direct message" };
@@ -15,15 +15,15 @@ export const metadata: Metadata = { title: "Direct message" };
 export default async function Page(props: PageProps<"/whatsapp/direct">) {
   const staff = await requireStaff();
   const leadId = param((await props.searchParams).lead);
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
   const [{ data: templates }, { data: connection }, { data: recent }, { data: lead }] = await Promise.all([
-    supabase
+    db
       .from("templates")
       .select("id, name, language, category, status, components")
       .eq("status", "APPROVED")
       .order("name"),
-    supabase.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle(),
-    supabase
+    db.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle(),
+    db
       .from("messages")
       .select("id, body, note, status, error, created_at, conversation_id, conversations(contacts(external_id, name))")
       .eq("direction", "out")
@@ -32,7 +32,7 @@ export default async function Page(props: PageProps<"/whatsapp/direct">) {
       .limit(20),
     // Opened from a lead with no chat yet: its number and name are filled in.
     isUuid(leadId)
-      ? supabase.from("leads").select("name, phone").eq("id", leadId).maybeSingle()
+      ? db.from("leads").select("name, phone").eq("id", leadId).maybeSingle()
       : Promise.resolve({ data: null })
   ]);
   const options = templateOptions(templates ?? []);

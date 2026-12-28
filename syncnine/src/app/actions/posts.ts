@@ -3,13 +3,13 @@
 import { refresh } from "next/cache";
 import { atNames, collabNeedsPage, readCollaborators } from "@/lib/collabs";
 import { instagramAccount } from "@/lib/connections";
+import { serviceClient } from "@/lib/db/server";
 import { zonedTimeToUtc } from "@/lib/domain";
 import { done, type FormState, failed, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
 import { addLog } from "@/lib/logs";
 import { type PostKind, type PostRow, postKindNames, postProblem, publishColumns, publishPost } from "@/lib/publishing";
 import { getSettings } from "@/lib/settings";
 import { staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 
 const adminsOnly = "Only owners and admins can post.";
 const kinds = new Set(Object.keys(postKindNames));

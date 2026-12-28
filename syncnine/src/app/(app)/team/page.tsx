@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
 import { changePasswordAction } from "@/app/actions/auth";
-import { addStaffAction, changeRoleAction, removeStaffAction, saveWorkspaceAction } from "@/app/actions/team";
+import {
+  addStaffAction,
+  changeRoleAction,
+  passwordLinkAction,
+  removeStaffAction,
+  saveWorkspaceAction
+} from "@/app/actions/team";
 import { ActionForm } from "@/components/ActionForm";
 import { Pill, ViewHead } from "@/components/ui";
 import { mustAnswer } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Team and password" };
 
@@ -15,8 +21,8 @@ const ghost = "anc-button anc-button-small anc-button-ghost";
 
 export default async function Page() {
   const staff = await requireStaff();
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const { data: team, error } = await supabase.from("staff").select("user_id, name, role").order("name");
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
+  const { data: team, error } = await db.from("staff").select("user_id, name, role").order("name");
   mustAnswer({ error });
   const owner = staff.role === "owner";
   return (
@@ -56,6 +62,15 @@ export default async function Page() {
                         <option value="admin">Admin</option>
                         <option value="owner">Owner</option>
                       </select>
+                    </ActionForm>
+                    <ActionForm
+                      action={passwordLinkAction}
+                      className="anc-row-actions"
+                      submit="New password link"
+                      busy="Making..."
+                      buttonClass={ghost}
+                    >
+                      <input type="hidden" name="member" value={member.user_id} />
                     </ActionForm>
                     <ActionForm
                       action={removeStaffAction}

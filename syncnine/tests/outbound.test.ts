@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({
   saved: [] as Record<string, unknown>[],
   send: vi.fn()
 }));
-vi.mock("@/lib/supabase/server", () => ({
+vi.mock("@/lib/db/server", () => ({
   serviceClient: () => ({
     rpc: async (name: string) => ({
       data: name === "ensure_conversation" ? [{ contact_id: "c1", conversation_id: "v1", created: false }] : null,

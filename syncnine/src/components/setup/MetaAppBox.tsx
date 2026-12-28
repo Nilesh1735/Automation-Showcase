@@ -5,6 +5,7 @@ import { getConnection } from "@/lib/connections";
 import { randomToken } from "@/lib/crypto";
 import { siteUrl } from "@/lib/env";
 import { loginUrlFor } from "@/lib/meta/login-url";
+import { currentWorkspace } from "@/lib/workspace";
 
 /**
  * The Meta app's details and the webhook values to paste into Meta, shared by WhatsApp, Facebook and Instagram.
@@ -13,7 +14,7 @@ import { loginUrlFor } from "@/lib/meta/login-url";
  */
 export async function MetaAppBox({ show }: { show: "whatsapp" | "facebook" | "instagram" }) {
   const app = await getConnection("meta_app");
-  const callback = `${siteUrl()}/api/webhooks/meta`;
+  const callback = `${siteUrl()}/api/webhooks/meta/${await currentWorkspace()}`;
   const savedToken = app.secrets.verifyToken ?? "";
   // A strong suggestion until one is saved. It only works in Meta after Save.
   const token = savedToken || randomToken(24);

@@ -1,6 +1,7 @@
 import "server-only";
 import { collabNeedsPage } from "@/lib/collabs";
 import { facebookAccount, instagramAccount } from "@/lib/connections";
+import { serviceClient } from "@/lib/db/server";
 import { addLog } from "@/lib/logs";
 import { explainGraphError, type GraphResult } from "@/lib/meta/graph";
 import {
@@ -15,7 +16,6 @@ import {
   publishInstagramContainer
 } from "@/lib/meta/social";
 import { signedMediaUrls } from "@/lib/storage";
-import { serviceClient } from "@/lib/supabase/server";
 
 export type PostKind = "text" | "photo" | "video" | "reel" | "story" | "carousel";
 export const postKindNames: Record<PostKind, string> = {

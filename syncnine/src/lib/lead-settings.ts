@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
+import { serviceClient } from "@/lib/db/server";
 import { defaultStageNames, type StageNames, stageNamesFrom } from "@/lib/leads";
-import { serviceClient } from "@/lib/supabase/server";
 
 export type LeadSettings = {
   stageNames: StageNames;

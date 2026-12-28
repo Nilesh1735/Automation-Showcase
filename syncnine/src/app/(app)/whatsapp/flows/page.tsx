@@ -11,10 +11,10 @@ import { ActionForm } from "@/components/ActionForm";
 import { FlowBuilder } from "@/components/FlowBuilder";
 import { Empty, Notice, Pill, ViewHead, when } from "@/components/ui";
 import { mustAnswer } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import { type FlowCategory, flowCategoryNames } from "@/lib/flows";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "WhatsApp flows" };
 
@@ -22,18 +22,18 @@ const ghost = "anc-button anc-button-small anc-button-ghost";
 
 export default async function Page() {
   await requireAdmin();
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
   const [{ data: flows, error }, { data: sessions }, { data: connection }] = await Promise.all([
-    supabase
+    db
       .from("flows")
       .select("id, meta_id, name, category, status, errors, created_at")
       .order("created_at", { ascending: false }),
-    supabase
+    db
       .from("flow_sessions")
       .select("id, status, answers, created_at, completed_at, flows(name), contacts(external_id, name)")
       .order("created_at", { ascending: false })
       .limit(50),
-    supabase.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle()
+    db.from("connections").select("connected").eq("kind", "whatsapp").maybeSingle()
   ]);
   mustAnswer({ error });
   const list = flows ?? [];

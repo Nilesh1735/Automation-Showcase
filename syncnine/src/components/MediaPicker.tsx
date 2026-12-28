@@ -3,7 +3,6 @@
 import { X } from "lucide-react";
 import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import { uploadTicketAction } from "@/app/actions/media";
-import { browserClient } from "@/lib/supabase/browser";
 
 type Picked = { path: string; mime: string; name: string; preview: string };
 
@@ -51,10 +50,8 @@ export function MediaPicker({
           setMessage(`${file.name}: ${ticket.error}`);
           continue;
         }
-        const { error } = await browserClient()
-          .storage.from("media")
-          .uploadToSignedUrl(ticket.path, ticket.token, file, { contentType: file.type });
-        if (error) {
+        const saved = await fetch(ticket.address, { method: "PUT", body: file });
+        if (!saved.ok) {
           setMessage(`${file.name} didn't upload. Please try again.`);
           continue;
         }

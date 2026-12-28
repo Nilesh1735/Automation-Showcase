@@ -1,32 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-
-const appPages = [
-  "/leads",
-  "/leads/follow-ups",
-  "/leads/settings",
-  "/leads/0b6f8a9e-3c1d-4f6a-9b2e-7d5c4a3b2a10",
-  "/whatsapp/chat",
-  "/whatsapp/direct",
-  "/whatsapp/campaigns",
-  "/whatsapp/rules",
-  "/whatsapp/templates",
-  "/whatsapp/flows",
-  "/whatsapp/setup",
-  "/instagram/messages",
-  "/instagram/comments",
-  "/instagram/content",
-  "/instagram/collabs",
-  "/instagram/rules",
-  "/instagram/settings",
-  "/facebook/messages",
-  "/facebook/comments",
-  "/facebook/rules",
-  "/facebook/settings",
-  "/posts/cross-post",
-  "/posts/calendar",
-  "/team"
-];
+import { appPages, call } from "./app";
 
 test("the sign-in page fills the screen and passes accessibility checks", async ({ page }) => {
   await page.goto("/login");
@@ -48,12 +22,12 @@ test("no sideways scrolling at 320 wide", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
-test("signing in fails closed when the database can't be reached", async ({ page }) => {
+test("an email nobody has is refused like a wrong password", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill("e2e@syncnine.test");
   await page.getByLabel("Password").fill("e2e-not-a-real-password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Sign-in is busy. Please try again in a minute.")).toBeVisible();
+  await expect(page.getByText("That email and password don't match.")).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
 });
 
@@ -77,19 +51,24 @@ test("files and exports need a session", async ({ request }) => {
 });
 
 test("Meta's webhook refuses unsigned updates and wrong verify tokens", async ({ request }) => {
+  const email = `${test.info().project.name}${Date.now()}@example.com`;
+  const { workspace } = await call({ do: "make", business: "Business", name: "Person 1", email, licence: "" });
   const body = JSON.stringify({ object: "page", entry: [] });
-  const unsigned = await request.post("/api/webhooks/meta", {
-    data: body,
-    headers: { "content-type": "application/json" }
-  });
-  expect(unsigned.status()).toBe(401);
-  const forged = await request.post("/api/webhooks/meta", {
-    data: body,
-    headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${"0".repeat(64)}` }
-  });
-  expect(forged.status()).toBe(401);
-  const verify = await request.get("/api/webhooks/meta?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=123");
-  expect(verify.status()).toBe(403);
+  // A business that exists, and one that doesn't, answer the same.
+  for (const address of [`/api/webhooks/meta/${workspace}`, "/api/webhooks/meta/bcdfghjkmn"]) {
+    const unsigned = await request.post(address, {
+      data: body,
+      headers: { "content-type": "application/json" }
+    });
+    expect(unsigned.status()).toBe(401);
+    const forged = await request.post(address, {
+      data: body,
+      headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${"0".repeat(64)}` }
+    });
+    expect(forged.status()).toBe(401);
+    const verify = await request.get(`${address}?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=123`);
+    expect(verify.status()).toBe(403);
+  }
 });
 
 test("the scheduler runs only with its secret", async ({ request }) => {
@@ -115,6 +94,31 @@ test("pages carry the security headers", async ({ request }) => {
 
 test("the health check answers anyone, and says only what is wrong", async ({ request }) => {
   const response = await request.get("/api/health", { maxRedirects: 0 });
-  expect(response.status()).toBe(503);
-  expect(await response.json()).toEqual({ ok: false, problem: "database" });
+  // Whether the scheduler has run yet depends on the other tests.
+  expect([{ ok: true }, { ok: false, problem: "scheduler" }]).toContainEqual(await response.json());
+});
+
+test("the Studio's calls and stored files need their key or signature", async ({ request }) => {
+  expect((await request.post("/api/studio", { data: { do: "list" } })).status()).toBe(403);
+  const key = { authorization: `Bearer ${"x".repeat(41)}` };
+  expect((await request.post("/api/studio", { data: { do: "list" }, headers: key })).status()).toBe(403);
+  expect((await request.get("/api/files/bcdfghjkmn/uploads/a.jpg?until=9999999999&key=x")).status()).toBe(404);
+  expect(
+    (await request.put("/api/files/bcdfghjkmn/uploads/a.jpg?until=9999999999&key=x", { data: "x" })).status()
+  ).toBe(403);
+});
+
+test("a password link that isn't real says so", async ({ page }) => {
+  await page.goto("/password?key=bcdfghjkmn.made-up.made-up");
+  await expect(page.getByRole("heading", { name: "This link has ended" })).toBeVisible();
+});
+
+test("a page that doesn't exist says so, with nothing blocked", async ({ page }) => {
+  const blocked: string[] = [];
+  page.on("console", (line) => {
+    if (/Content Security Policy/.test(line.text())) blocked.push(line.text());
+  });
+  await page.goto("/login");
+  await page.goto("/login/nothing-here");
+  expect(blocked).toEqual([]);
 });

@@ -1,8 +1,8 @@
 import { allRows } from "@/lib/answers";
 import { csvRows } from "@/lib/csv";
+import { serviceClient } from "@/lib/db/server";
 import { isUuid } from "@/lib/forms";
 import { staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 
 /** One campaign's report: each number, its status and any error. Owners and admins only. */
 export async function GET(request: Request) {

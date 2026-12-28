@@ -13,7 +13,7 @@ export async function uploadTicketAction(mime: string, size: number) {
     return { error: "Files can be up to 64 MB." };
   }
   try {
-    return await uploadTicket(mime);
+    return await uploadTicket(mime, size);
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Couldn't prepare the upload." };
   }

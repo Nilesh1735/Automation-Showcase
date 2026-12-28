@@ -1,17 +1,17 @@
 import { signOutAction } from "@/app/actions/auth";
 import { AppNav } from "@/components/AppNav";
 import { Brand } from "@/components/Brand";
+import { staffClient } from "@/lib/db/server";
 import { requireStaff } from "@/lib/staff";
 import { readSubscription } from "@/lib/subscription";
 import { pausedText, renewalBanner, stopsSending } from "@/lib/subscription-rules";
-import { staffClient } from "@/lib/supabase/server";
 
 /** The signed-in frame: the header, the menu by channel and the chosen page. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const staff = await requireStaff();
-  const supabase = await staffClient();
+  const db = await staffClient();
   const [{ data }, subscription] = await Promise.all([
-    supabase.from("conversations").select("channel, unread").gt("unread", 0).limit(1000),
+    db.from("conversations").select("channel, unread").gt("unread", 0).limit(1000),
     readSubscription(true)
   ]);
   const isAdmin = staff.role !== "agent";
@@ -70,7 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   <p>
                     {isAdmin
                       ? subscription?.pay_url
-                        ? "Pay by UPI from the payment page. Once it's confirmed, SyncNine starts again within the hour."
+                        ? "Pay by UPI from the payment page. Once it's confirmed, SyncNine opens."
                         : "Ask AgentNine Studio for a payment link on WhatsApp."
                       : "Ask your SyncNine owner or admin to renew the subscription."}
                   </p>
