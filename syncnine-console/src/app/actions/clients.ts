@@ -2,25 +2,27 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { type Cycle, normalizePhone, normalizeSiteUrl } from "@/lib/billing";
+import { type Cycle, normalizePhone, whatsappLink, workspaceMessage } from "@/lib/billing";
+import { sha256Hex } from "@/lib/crypto";
+import { staffClient } from "@/lib/db/server";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
-import { newLicenceKey, sha256Hex } from "@/lib/licence";
+import { newLicenceKey } from "@/lib/licence";
 import { logProblem } from "@/lib/problem";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
+import { askSyncNine, checkInNow } from "@/lib/syncnine";
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Details = {
   name: string;
   contact_name: string;
   phone: string;
   email: string;
-  site_url: string;
   cycle: Cycle;
   offer: boolean;
   free_until: string | null;
-  paid_until: string | null;
+  paid_until?: string | null;
   notes: string;
 };
 
@@ -32,9 +34,7 @@ function readDetails(form: FormData, withPaidUntil: boolean): Details | string {
   const phone = phoneText ? normalizePhone(phoneText) : "";
   if (phone === null) return "Enter the WhatsApp number with its country code, like 91 98765 43210.";
   const email = field(form, "email", 254).toLowerCase();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address, or leave it empty.";
-  const site = normalizeSiteUrl(field(form, "site_url", 200));
-  if (site === null) return "Enter the copy's address as https://name.example.com, or leave it empty.";
+  if (email && !emailPattern.test(email)) return "Enter a valid email address, or leave it empty.";
   const cycle = field(form, "cycle", 10);
   if (cycle !== "monthly" && cycle !== "yearly") return "Choose monthly or yearly.";
   const offer = field(form, "offer", 5) === "on";
@@ -48,123 +48,149 @@ function readDetails(form: FormData, withPaidUntil: boolean): Details | string {
     contact_name: field(form, "contact_name", 120),
     phone,
     email,
-    site_url: site,
     cycle,
     offer,
     free_until: freeUntil || null,
-    paid_until: paidUntil || null,
+    ...(withPaidUntil ? { paid_until: paidUntil || null } : {}),
     notes: field(form, "notes", 2000)
   };
 }
 
 const offerFull = "Every place in the offer is taken. Untick the offer, or add places in Settings.";
+const gone = "That client isn't here any more.";
+
+/** What to tell someone whose change the database refused. */
+function refused(what: string, error: { code: string; message: string }) {
+  if (error.message === "no places left") return failed(offerFull);
+  if (error.message === "client not found") return failed(gone);
+  logProblem(what, { code: error.code });
+  return failed();
+}
 
 export async function addClientAction(_state: FormState, form: FormData): Promise<FormState> {
-  const staff = await requireStaff();
-  const details = readDetails(form, false);
-  if (typeof details === "string") return failed(details);
-  const supabase = await staffClient();
-  const { paid_until: _unused, ...values } = details;
-  const { data, error } = await supabase.from("clients").insert(values).select("id").single();
-  if (error?.message.includes("no places left")) return failed(offerFull);
-  if (error || !data) {
-    logProblem("a client couldn't be added", { code: error?.code ?? "no row" });
-    return failed();
-  }
-  await supabase.from("events").insert({
-    client_id: data.id,
-    actor: staff.userId,
-    kind: "client_added",
-    detail: details.offer ? "On the offer" : ""
-  });
-  redirect(`/clients/${data.id}`);
+  await requireStaff();
+  const values = readDetails(form, false);
+  if (typeof values === "string") return failed(values);
+  const { data, error } = await staffClient().rpc("add_client", { values });
+  if (error) return refused("a client couldn't be added", error);
+  redirect(`/clients/${data}`);
 }
 
 export async function saveClientAction(_state: FormState, form: FormData): Promise<FormState> {
-  const staff = await requireStaff();
+  await requireStaff();
   const id = field(form, "client", 36);
   if (!isUuid(id)) return failed();
-  const details = readDetails(form, true);
-  if (typeof details === "string") return failed(details);
-  const supabase = await staffClient();
-  const { data: before } = await supabase.from("clients").select("free_until, paid_until").eq("id", id).maybeSingle();
-  if (!before) return failed("That client isn't here any more.");
-  const { error } = await supabase.from("clients").update(details).eq("id", id);
-  if (error?.message.includes("no places left")) return failed(offerFull);
-  if (error) {
-    logProblem("a client couldn't be saved", { code: error.code });
-    return failed();
-  }
-  const datesChanged = before.free_until !== details.free_until || before.paid_until !== details.paid_until;
-  await supabase.from("events").insert({
-    client_id: id,
-    actor: staff.userId,
-    kind: datesChanged ? "dates_changed" : "details_changed",
-    detail: datesChanged
-      ? `Free until ${details.free_until ?? "none"}, paid until ${details.paid_until ?? "none"}`.slice(0, 300)
-      : ""
-  });
+  const values = readDetails(form, true);
+  if (typeof values === "string") return failed(values);
+  const { error } = await staffClient().rpc("save_client", { id, values });
+  if (error) return refused("a client couldn't be saved", error);
+  await checkInNow(id);
   refresh();
   return done("Saved.");
 }
 
-/** Pause or resume by hand. A paused copy stops sending until it's resumed. */
+/** Pause or resume by hand. A paused SyncNine stops sending until it's resumed. */
 export async function pauseClientAction(_state: FormState, form: FormData): Promise<FormState> {
-  const staff = await requireStaff();
+  await requireStaff();
   const id = field(form, "client", 36);
   const pause = field(form, "pause", 5) === "true";
   if (!isUuid(id)) return failed();
-  const supabase = await staffClient();
-  const { data, error } = await supabase.from("clients").update({ paused: pause }).eq("id", id).select("id");
-  if (error || !data?.length) return failed();
-  await supabase.from("events").insert({ client_id: id, actor: staff.userId, kind: pause ? "paused" : "resumed" });
+  const { error } = await staffClient().rpc("pause_client", { id, pause });
+  if (error) return refused("a client couldn't be paused or resumed", error);
+  const told = await checkInNow(id);
   refresh();
-  return done(pause ? "Paused. Their copy stops sending within the hour." : "Resumed.");
+  if (!pause) return done("Resumed.");
+  return done(
+    told ? "Paused. Their SyncNine has stopped sending." : "Paused. Their SyncNine stops sending within the hour."
+  );
 }
 
-/** Cancelling ends the subscription and cancels any payment link still waiting; reopening undoes it. */
+/** Cancelling ends the subscription and cancels any payment link still waiting; reopening brings it back. */
 export async function cancelClientAction(_state: FormState, form: FormData): Promise<FormState> {
-  const staff = await requireStaff();
+  await requireStaff();
   const id = field(form, "client", 36);
   const cancel = field(form, "cancel", 5) === "true";
   if (!isUuid(id)) return failed();
-  const supabase = await staffClient();
-  const { data, error } = await supabase
-    .from("clients")
-    .update({ cancelled_at: cancel ? new Date().toISOString() : null })
-    .eq("id", id)
-    .select("id");
-  if (error || !data?.length) return failed();
-  if (cancel) {
-    await supabase
-      .from("invoices")
-      .update({ status: "cancelled" })
-      .eq("client_id", id)
-      .in("status", ["open", "client_says_paid"]);
-  }
-  await supabase.from("events").insert({ client_id: id, actor: staff.userId, kind: cancel ? "cancelled" : "reopened" });
+  const { error } = await staffClient().rpc("cancel_client", { id, cancel });
+  if (error) return refused("a subscription couldn't be cancelled or reopened", error);
+  await checkInNow(id);
   refresh();
   return done(cancel ? "Cancelled." : "Reopened.");
 }
 
-export type KeyState = { error: string; key?: string };
+const syncnineAway = "SyncNine didn't answer. Please try again in a minute.";
 
-/** Makes a new licence key and keeps only its hash. The old key stops working straight away. */
-export async function makeLicenceKeyAction(_state: KeyState, form: FormData): Promise<KeyState> {
-  const staff = await requireStaff();
+/**
+ * Makes the client's own SyncNine, with the person in their details as its owner, and answers the link where that
+ * person chooses a password. Pressing it again after no answer came back carries on with the same one.
+ */
+export async function makeWorkspaceAction(_state: FormState, form: FormData): Promise<FormState> {
+  await requireStaff();
   const id = field(form, "client", 36);
-  if (!isUuid(id)) return { error: "That didn't work. Please try again." };
-  const key = newLicenceKey();
-  const supabase = await staffClient();
-  const { data, error } = await supabase
+  const name = field(form, "person", 80);
+  const email = field(form, "email", 254).toLowerCase();
+  if (!isUuid(id)) return failed();
+  if (!name) return failed("Enter the name of the person who will sign in first.");
+  if (!emailPattern.test(email)) return failed("Enter the email they will sign in with.");
+  const db = staffClient();
+  const { data: client, error: readError } = await db
     .from("clients")
-    .update({ licence_hash: await sha256Hex(key), licence_checked_at: null })
+    .select("name, phone, workspace, cancelled_at")
     .eq("id", id)
-    .select("id");
-  if (error || !data?.length) {
-    logProblem("a licence key couldn't be saved", { code: error?.code ?? "no row" });
-    return { error: "That didn't work. Please try again." };
+    .maybeSingle();
+  if (readError) return failed();
+  if (!client) return failed(gone);
+  if (client.cancelled_at) return failed("Reopen this client first.");
+  if (client.workspace) return failed("They already have their SyncNine. Make a new sign-in link instead.");
+  const licence = newLicenceKey();
+  const made = await askSyncNine({ do: "make", client: id, business: client.name.slice(0, 80), name, email, licence });
+  if (made.status === 409) return failed("That email already signs in to a SyncNine. Use another email.");
+  if (!made.ok) return failed(syncnineAway);
+  const { error } = await db.rpc("connect_workspace", {
+    id,
+    workspace: made.answer.workspace,
+    licence_hash: await sha256Hex(licence)
+  });
+  if (error) {
+    logProblem("a client's SyncNine was made but couldn't be saved here", { code: error.code });
+    return failed("Their SyncNine is made, but it couldn't be saved here. Press the button once more.");
   }
-  await supabase.from("events").insert({ client_id: id, actor: staff.userId, kind: "key_made" });
-  return { error: "", key };
+  await checkInNow(id);
+  refresh();
+  return withLink("Their SyncNine is ready. Send them this link to choose a password. It works once, for two days.", {
+    link: String(made.answer.link),
+    name,
+    phone: client.phone
+  });
 }
+
+/** A new link for the owner of a client's SyncNine, when the first one ended or they forgot their password. */
+export async function signInLinkAction(_state: FormState, form: FormData): Promise<FormState> {
+  await requireStaff();
+  const id = field(form, "client", 36);
+  if (!isUuid(id)) return failed();
+  const db = staffClient();
+  const { data: client, error } = await db
+    .from("clients")
+    .select("name, contact_name, phone, workspace")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) return failed();
+  if (!client?.workspace) return failed(gone);
+  const made = await askSyncNine({ do: "link", workspace: client.workspace });
+  if (made.status === 404) return failed("SyncNine has nobody to make a link for. Check their team there.");
+  if (!made.ok) return failed(syncnineAway);
+  await db.rpc("note_link", { id });
+  refresh();
+  return withLink("Send them this link to choose a new password. It works once, for two days.", {
+    link: String(made.answer.link),
+    name: client.contact_name || client.name,
+    phone: client.phone
+  });
+}
+
+const withLink = (words: string, { link, name, phone }: { link: string; name: string; phone: string }) => ({
+  ...done(words),
+  link,
+  send: whatsappLink(phone, workspaceMessage(name, link))
+});

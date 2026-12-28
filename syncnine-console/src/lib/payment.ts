@@ -1,8 +1,8 @@
 import "server-only";
 import QRCode from "qrcode";
 import type { Cycle, InvoiceStatus } from "@/lib/billing";
+import { serviceClient } from "@/lib/db/server";
 import { isUuid } from "@/lib/forms";
-import { serviceClient } from "@/lib/supabase/server";
 
 export type PaymentView = {
   id: string;
@@ -30,7 +30,7 @@ export const isAccessKey = (value: string) => /^[0-9a-f]{64}$/.test(value);
 /** What a client's pay page shows, only with the invoice's own key; null for a wrong id or key. */
 export async function paymentFor(id: string, key: string): Promise<PaymentView | null> {
   if (!isUuid(id) || !isAccessKey(key)) return null;
-  const { data, error } = await serviceClient().rpc("invoice_for_payment", { p_invoice: id, p_key: key });
+  const { data, error } = await serviceClient().rpc("invoice_for_payment", { invoice: id, key });
   if (error) throw new Error(`SyncNine Console: a pay page couldn't be read (${error.code}).`);
   return (data as PaymentView | null) ?? null;
 }

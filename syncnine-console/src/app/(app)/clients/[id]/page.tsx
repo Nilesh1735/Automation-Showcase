@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cancelClientAction, makeLicenceKeyAction, pauseClientAction, saveClientAction } from "@/app/actions/clients";
+import {
+  cancelClientAction,
+  makeWorkspaceAction,
+  pauseClientAction,
+  saveClientAction,
+  signInLinkAction
+} from "@/app/actions/clients";
 import { cancelLinkAction, markPaidAction, newPaymentLinkAction } from "@/app/actions/invoices";
 import { ActionForm } from "@/components/ActionForm";
 import { ClientFields } from "@/components/ClientFields";
 import { CopyText } from "@/components/CopyText";
-import { LicenceKey } from "@/components/LicenceKey";
 import { Empty, Notice, Pill, ViewHead, when } from "@/components/ui";
 import { mustAnswer } from "@/lib/answers";
 import {
@@ -23,8 +28,7 @@ import {
   whatsappLink
 } from "@/lib/billing";
 import {
-  type ClientRow,
-  clientColumns,
+  clientById,
   getSettings,
   type InvoiceRow,
   invoiceColumns,
@@ -33,10 +37,10 @@ import {
   priceFor,
   timeZone
 } from "@/lib/console";
-import { siteUrl } from "@/lib/env";
+import { staffClient } from "@/lib/db/server";
+import { siteUrl, syncnineUrl } from "@/lib/env";
 import { isUuid } from "@/lib/forms";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Client" };
 
@@ -54,7 +58,8 @@ const eventNames: Record<string, string> = {
   resumed: "Resumed",
   cancelled: "Subscription cancelled",
   reopened: "Subscription reopened",
-  key_made: "New licence key made",
+  workspace_made: "Their SyncNine made",
+  sign_in_link_made: "New sign-in link made",
   offer_given: "Offer given",
   offer_ended: "Offer ended"
 };
@@ -63,25 +68,21 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
   await requireStaff();
   const { id } = await props.params;
   if (!isUuid(id)) notFound();
-  const [settings, supabase, used] = await Promise.all([getSettings(), staffClient(), offerPlacesUsed()]);
-  const [clientAnswer, invoiceAnswer, eventAnswer] = await Promise.all([
-    supabase.from("client_overview").select(clientColumns).eq("id", id).maybeSingle(),
-    supabase
-      .from("invoices")
-      .select(invoiceColumns)
-      .eq("client_id", id)
-      .order("created_at", { ascending: false })
-      .limit(60),
-    supabase
+  const db = staffClient();
+  const [settings, used, client, invoiceAnswer, eventAnswer] = await Promise.all([
+    getSettings(),
+    offerPlacesUsed(),
+    clientById(id),
+    db.from("invoices").select(invoiceColumns).eq("client_id", id).order("created_at", { ascending: false }).limit(60),
+    db
       .from("events")
       .select("id, kind, detail, created_at, staff(name)")
       .eq("client_id", id)
-      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(40)
   ]);
-  mustAnswer(clientAnswer, invoiceAnswer, eventAnswer);
-  if (!clientAnswer.data) notFound();
-  const client = clientAnswer.data as ClientRow;
+  mustAnswer(invoiceAnswer, eventAnswer);
+  if (!client) notFound();
   const invoices = (invoiceAnswer.data ?? []) as InvoiceRow[];
   const events = (eventAnswer.data ?? []) as unknown as {
     id: number;
@@ -116,6 +117,11 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
           All clients
         </Link>
       </p>
+      {!settings.upi_id && !cancelled && (
+        <Notice href="/settings" link="Open Settings">
+          Add the UPI ID payments go to before making a payment link.
+        </Notice>
+      )}
       {price === null && !cancelled && (
         <Notice href="/settings" link="Open Settings">
           Set the {cycleNames[client.cycle].toLowerCase()} price before making a payment link.
@@ -195,7 +201,7 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                   For the next {client.cycle === "yearly" ? "year" : "month"}
                   {client.covered_until ? `, after ${dateLabel(client.covered_until)}` : ""}
                   {price === null ? "" : `, ${rupees(price)}${discount ? ` (${discount})` : ""}`}. The client scans a
-                  UPI QR on the link and pays {settings.upi_id}.
+                  UPI QR on the link{settings.upi_id ? ` and pays ${settings.upi_id}` : ""}.
                 </p>
               </ActionForm>
             )}
@@ -219,7 +225,7 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
               </div>
               {pausesAfter && !cancelled && !client.paused && (
                 <div>
-                  <dt>Copy pauses after</dt>
+                  <dt>SyncNine pauses after</dt>
                   <dd>{dateLabel(pausesAfter)}, unless paid</dd>
                 </div>
               )}
@@ -237,7 +243,9 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                   busy="Saving..."
                   buttonClass={ghost}
                   confirm={
-                    client.paused ? undefined : `Pause ${client.name}? Their copy stops sending until you resume it.`
+                    client.paused
+                      ? undefined
+                      : `Pause ${client.name}? Their SyncNine stops sending until you resume it.`
                   }
                 >
                   <input type="hidden" name="client" value={client.id} />
@@ -253,7 +261,7 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
                 confirm={
                   cancelled
                     ? undefined
-                    : `Cancel ${client.name}'s subscription? Their copy stops sending, and any waiting payment link is cancelled.${client.offer ? " They also lose their place in the offer." : ""}`
+                    : `Cancel ${client.name}'s subscription? Their SyncNine stops sending, and any waiting payment link is cancelled.${client.offer ? " They also lose their place in the offer." : ""}`
                 }
               >
                 <input type="hidden" name="client" value={client.id} />
@@ -261,15 +269,58 @@ export default async function Page(props: PageProps<"/clients/[id]">) {
               </ActionForm>
             </div>
           </section>
-          <section className="anc-box" aria-labelledby="connect">
-            <h2 id="connect">Connect their copy</h2>
+          <section className="anc-box" aria-labelledby="workspace">
+            <h2 id="workspace">Their SyncNine</h2>
             <p className="anc-field-help">
-              Their copy checks in every hour, shows a reminder when payment is due, and pauses sending once the grace
-              days are over. Set these two values on their copy. Last check-in:{" "}
-              {client.licence_checked_at ? when(client.licence_checked_at, timeZone, now) : "not yet"}.
+              {client.workspace
+                ? "It checks in here every hour, shows a reminder when payment is due, and stops sending once the grace days are over."
+                : cancelled
+                  ? "Reopen this subscription to make their SyncNine."
+                  : "Make it here, then send them the link to choose a password. They sign in with this email. It starts sending once they have a free period or a payment."}
             </p>
-            <CopyText label="CONSOLE_URL (in wrangler.jsonc vars)" value={site} />
-            <LicenceKey action={makeLicenceKeyAction} clientId={client.id} hasKey={client.has_licence} />
+            {client.workspace && (
+              <>
+                <CopyText label="Where they sign in" value={`${syncnineUrl()}/login`} />
+                <p className="anc-field-help">
+                  Last check-in:{" "}
+                  {client.licence_checked_at ? when(client.licence_checked_at, timeZone, now) : "not yet"}.
+                </p>
+              </>
+            )}
+            {/* One form for both, so the link it answers with stays on screen after their SyncNine is made. */}
+            {(client.workspace || !cancelled) && (
+              <ActionForm
+                action={client.workspace ? signInLinkAction : makeWorkspaceAction}
+                submit={client.workspace ? "New sign-in link" : "Make their SyncNine"}
+                busy="Making..."
+                buttonClass={client.workspace ? ghost : undefined}
+              >
+                <input type="hidden" name="client" value={client.id} />
+                {!client.workspace && (
+                  <>
+                    <label htmlFor="workspace-person">Name of the person who signs in first</label>
+                    <input
+                      id="workspace-person"
+                      name="person"
+                      maxLength={80}
+                      required
+                      defaultValue={client.contact_name}
+                      autoComplete="off"
+                    />
+                    <label htmlFor="workspace-email">Email they sign in with</label>
+                    <input
+                      id="workspace-email"
+                      name="email"
+                      type="email"
+                      maxLength={254}
+                      required
+                      defaultValue={client.email}
+                      autoComplete="off"
+                    />
+                  </>
+                )}
+              </ActionForm>
+            )}
           </section>
         </div>
         <div className="anc-stack">

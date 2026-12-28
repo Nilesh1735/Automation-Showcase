@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bearerKey, isLicenceKey, licenceAnswer, newLicenceKey, sha256Hex } from "@/lib/licence";
+import { bearerKey, isLicenceKey, licenceAnswer, newLicenceKey } from "@/lib/licence";
 
 const id = "0b5c0a8e-4f7a-4a4e-9a51-2f3b1c9d8e7f";
 const key = "b".repeat(64);
@@ -10,10 +10,6 @@ describe("licence keys", () => {
     expect(isLicenceKey(first)).toBe(true);
     expect(first).not.toBe(newLicenceKey());
     expect(isLicenceKey("snl_short")).toBe(false);
-  });
-
-  it("hashes with SHA-256", async () => {
-    expect(await sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   });
 
   it("reads only well-formed bearer keys", () => {

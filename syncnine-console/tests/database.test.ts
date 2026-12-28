@@ -1,243 +1,252 @@
-import type { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { offerPrice } from "@/lib/billing";
-import { migratedDatabase } from "./support/database";
+import { describe, expect, it } from "vitest";
+import type { DatabaseClient } from "@/lib/db/client";
+import { addMonths, subscriptionStatus } from "@/lib/db/functions";
+import { schema } from "@/lib/db/schema";
+import { addDays, dateIn } from "@/lib/db/shared";
+import { admin, testConsole } from "./support/console";
 
-const owner = "00000000-0000-4000-8000-000000000001";
-const admin = "00000000-0000-4000-8000-000000000002";
-const stranger = "00000000-0000-4000-8000-000000000003";
+const today = dateIn("Asia/Kolkata", new Date());
+const shift = (days: number) => addDays(today, days);
 const hash = "a".repeat(64);
 
-let db: PGlite;
-let today = "";
-let started: Record<string, unknown> | undefined;
-
-type Outcome = { ok: boolean; rows: Record<string, unknown>[]; affected: number; error: string };
-
-async function attempt(sql: string, params: unknown[] = []): Promise<Outcome> {
-  try {
-    const result = await db.query<Record<string, unknown>>(sql, params);
-    return { ok: true, rows: result.rows, affected: result.affectedRows ?? 0, error: "" };
-  } catch (error) {
-    return { ok: false, rows: [], affected: 0, error: error instanceof Error ? error.message : String(error) };
-  }
+/** What a function answers. Fails the test when it answers with an error. */
+async function ask(db: DatabaseClient, name: string, args = {}) {
+  const { data, error } = await db.rpc(name, args);
+  expect(error, name).toBeNull();
+  return data;
 }
+const refusal = async (db: DatabaseClient, name: string, args = {}) => (await db.rpc(name, args)).error?.message;
 
-async function as<T>(role: "anon" | "authenticated" | "service_role", userId: string | null, run: () => Promise<T>) {
-  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [userId ?? ""]);
-  await db.exec(`set role ${role}`);
-  try {
-    return await run();
-  } finally {
-    await db.exec("reset role");
-    await db.query("select set_config('request.jwt.claim.sub', '', false)");
-  }
-}
+describe("a subscription's status", () => {
+  const days = { grace_days: 7, reminder_days: 7 };
+  const status = (free: string | null, paid: string | null, paused = false, cancelled: string | null = null) =>
+    subscriptionStatus({ free_until: free, paid_until: paid, paused, cancelled_at: cancelled }, days, today);
 
-/** A date `days` from today, as YYYY-MM-DD. */
-function shift(days: number) {
-  const date = new Date(`${today}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-const dateText = (value: unknown) =>
-  value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "").slice(0, 10);
-
-beforeAll(async () => {
-  db = await migratedDatabase();
-  await db.exec(`
-    insert into auth.users (id) values ('${owner}'), ('${admin}'), ('${stranger}');
-    insert into public.staff (user_id, name, role) values ('${owner}', 'Owner', 'owner'), ('${admin}', 'Admin', 'admin');
-  `);
-  // The billing tests start from a console with no prices yet. The offer's tests set theirs.
-  started = (
-    await db.query<Record<string, unknown>>(
-      "select monthly_price_paise, yearly_price_paise, offer_percent, offer_places from public.settings"
-    )
-  ).rows[0];
-  await db.exec("update public.settings set monthly_price_paise = null");
-  today = dateText((await db.query<{ d: unknown }>("select public.business_today() as d")).rows[0]?.d);
-}, 60_000);
-
-afterAll(async () => {
-  await db?.close();
-});
-
-describe("subscription_status", () => {
-  const status = async (free: string | null, paid: string | null, paused = false, cancelled = false) =>
-    (
-      await db.query<{ s: string }>(
-        "select public.subscription_status($1::date, $2::date, $3, $4::timestamptz, 7, 7, $5::date) as s",
-        [free, paid, paused, cancelled ? new Date().toISOString() : null, today]
-      )
-    ).rows[0]?.s;
-
-  it("follows the paid and free dates", async () => {
-    expect(await status(null, null)).toBe("unpaid");
-    expect(await status(shift(20), null)).toBe("trial");
-    expect(await status(null, shift(20))).toBe("active");
-    expect(await status(null, shift(7))).toBe("active");
-    expect(await status(null, shift(6))).toBe("due");
-    expect(await status(null, shift(0))).toBe("due");
-    expect(await status(null, shift(-1))).toBe("overdue");
-    expect(await status(null, shift(-7))).toBe("overdue");
-    expect(await status(null, shift(-8))).toBe("expired");
-    expect(await status(shift(-30), shift(20))).toBe("active");
+  it("follows the paid and free dates", () => {
+    expect(status(null, null)).toBe("unpaid");
+    expect(status(shift(20), null)).toBe("trial");
+    expect(status(null, shift(20))).toBe("active");
+    expect(status(null, shift(7))).toBe("active");
+    expect(status(null, shift(6))).toBe("due");
+    expect(status(null, shift(0))).toBe("due");
+    expect(status(null, shift(-1))).toBe("overdue");
+    expect(status(null, shift(-7))).toBe("overdue");
+    expect(status(null, shift(-8))).toBe("expired");
+    expect(status(shift(-30), shift(20))).toBe("active");
+    expect(status(shift(30), shift(20))).toBe("trial");
   });
-  it("puts hand-set pauses and cancellations first", async () => {
-    expect(await status(null, shift(20), true)).toBe("paused");
-    expect(await status(null, shift(20), true, true)).toBe("cancelled");
+
+  it("puts hand-set pauses and cancellations first", () => {
+    expect(status(null, shift(20), true)).toBe("paused");
+    expect(status(null, shift(20), true, new Date().toISOString())).toBe("cancelled");
   });
 });
 
-describe("billing flow", () => {
+describe("a billing month", () => {
+  it("ends on the same day, or the month's last when it is shorter", () => {
+    expect(addMonths("2026-12-28", 1)).toBe("2027-01-28");
+    expect(addMonths("2027-01-31", 1)).toBe("2027-02-28");
+    expect(addMonths("2028-01-31", 1)).toBe("2028-02-29");
+    expect(addMonths("2028-02-29", 12)).toBe("2029-02-28");
+    expect(addMonths("2026-10-31", 1)).toBe("2026-11-30");
+  });
+});
+
+describe("from a new client to a paid month", () => {
+  const { owner, admin: staff, server, nobody, row } = testConsole();
   let client = "";
   let invoice = "";
   let key = "";
+  const view = async () => (await ask(staff, "client_overview", { id: client }))[0];
+  const kinds = async () => (await staff.from("events").select("kind").eq("client_id", client).order("id")).data;
 
-  it("adds a client with free days", async () => {
-    await as("authenticated", admin, async () => {
-      const added = await attempt(
-        "insert into public.clients (name, phone, cycle, free_until, licence_hash) values ('Customer 1', '919800000001', 'monthly', $1, $2) returning id",
-        [shift(10), hash]
-      );
-      expect(added.error).toBe("");
-      client = String(added.rows[0]?.id);
-      const overview = await attempt("select status, covered_until from public.client_overview where id = $1", [
-        client
-      ]);
-      expect(overview.rows[0]?.status).toBe("trial");
+  it("starts with free days", async () => {
+    client = await ask(staff, "add_client", {
+      values: { name: "Customer 1", phone: "919800000001", cycle: "monthly", offer: false, free_until: shift(10) }
     });
+    await ask(staff, "connect_workspace", { id: client, workspace: "bcdfghjkmn", licence_hash: hash });
+    expect(await view()).toMatchObject({ status: "trial", covered_until: shift(10), workspace: "bcdfghjkmn" });
+    expect(await view()).not.toHaveProperty("licence_hash");
   });
 
-  it("needs a price before a payment link, and only the owner sets prices", async () => {
-    await as("authenticated", admin, async () => {
-      expect((await attempt("select public.create_invoice($1)", [client])).error).toContain("no price");
-      expect((await attempt("update public.settings set monthly_price_paise = 100000")).affected).toBe(0);
-    });
-    await as("authenticated", owner, async () => {
-      expect(
-        (await attempt("update public.settings set monthly_price_paise = 100000, yearly_price_paise = 1000000"))
-          .affected
-      ).toBe(1);
-    });
+  it("needs a UPI ID and a price before a payment link, which only the owner sets", async () => {
+    expect(await refusal(staff, "create_invoice", { client })).toBe("no UPI ID");
+    expect((await staff.from("settings").update({ upi_id: "name@bank" }).eq("id", true).select("id")).data).toEqual([]);
+    const upi = await owner.from("settings").update({ upi_id: "name@bank", monthly_price_paise: null }).eq("id", true);
+    expect(upi.error).toBeNull();
+    expect(await refusal(staff, "create_invoice", { client })).toBe("no price for this cycle");
+    await owner.from("settings").update({ monthly_price_paise: 100000, yearly_price_paise: 1000000 }).eq("id", true);
+    expect((await owner.from("settings").update({ upi_id: "not one" }).eq("id", true)).error?.code).toBe("23514");
   });
 
-  it("makes a link for the period after the free days", async () => {
-    await as("authenticated", admin, async () => {
-      const made = await attempt("select public.create_invoice($1) as id", [client]);
-      expect(made.error).toBe("");
-      invoice = String(made.rows[0]?.id);
-      const row = await attempt(
-        "select number, amount_paise, period_start, period_end, status, access_key from public.invoices where id = $1",
-        [invoice]
-      );
-      expect(row.rows[0]?.number).toBe(1);
-      expect(row.rows[0]?.amount_paise).toBe(100000);
-      expect(dateText(row.rows[0]?.period_start)).toBe(shift(11));
-      expect(row.rows[0]?.status).toBe("open");
-      key = String(row.rows[0]?.access_key);
-      expect(key).toMatch(/^[0-9a-f]{64}$/);
-      expect((await attempt("update public.invoices set amount_paise = 1 where id = $1", [invoice])).ok).toBe(false);
+  it("makes one link at a time, for the period after the free days", async () => {
+    invoice = await ask(staff, "create_invoice", { client });
+    const link = row("invoices", invoice);
+    expect(link).toMatchObject({
+      number: 1,
+      amount_paise: 100000,
+      period_start: shift(11),
+      period_end: addDays(addMonths(shift(11), 1), -1),
+      status: "open"
     });
+    key = link.access_key;
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(await refusal(staff, "create_invoice", { client })).toBe("a link is waiting");
+    // Nobody changes a link's amount.
+    expect((await staff.from("invoices").update({ amount_paise: 1 }).eq("id", invoice)).error?.code).toBe("42501");
   });
 
-  it("shows the pay page and takes the client's claim only with the right key", async () => {
-    await as("service_role", null, async () => {
-      expect(
-        (await attempt("select public.invoice_for_payment($1, $2) as p", [invoice, "b".repeat(64)])).rows[0]?.p
-      ).toBeNull();
-      const page = (await attempt("select public.invoice_for_payment($1, $2) as p", [invoice, key])).rows[0]
-        ?.p as Record<string, unknown>;
-      expect(page).toMatchObject({
-        client_name: "Customer 1",
-        upi_id: "nileshraj1735@okaxis",
-        amount_paise: 100000,
-        plan_name: "Basic"
-      });
-      expect(page.payee_name).toBe("AgentNine Studio");
-      expect(
-        (await attempt("select public.claim_invoice_paid($1, $2, '123456789012') as s", [invoice, "b".repeat(64)]))
-          .rows[0]?.s
-      ).toBeNull();
-      expect((await attempt("select public.claim_invoice_paid($1, $2, '12345') as s", [invoice, key])).ok).toBe(false);
-      expect(
-        (await attempt("select public.claim_invoice_paid($1, $2, '123456789012') as s", [invoice, key])).rows[0]?.s
-      ).toBe("client_says_paid");
+  it("shows the pay page and takes the client's word only with the right key", async () => {
+    expect(await ask(server, "invoice_for_payment", { invoice, key: "b".repeat(64) })).toBeNull();
+    const page = await ask(server, "invoice_for_payment", { invoice, key });
+    expect(page).toMatchObject({
+      client_name: "Customer 1",
+      upi_id: "name@bank",
+      amount_paise: 100000,
+      plan_name: "Basic",
+      payee_name: "AgentNine Studio"
     });
+    expect(page).not.toHaveProperty("access_key");
+    const claim = (utr: string, with_ = key) => ({ invoice, key: with_, utr });
+    expect(await ask(server, "claim_invoice_paid", claim("123456789012", "b".repeat(64)))).toBeNull();
+    expect(await refusal(server, "claim_invoice_paid", claim("12345"))).toBe("invalid reference");
+    expect(await ask(server, "claim_invoice_paid", claim("123456789012"))).toBe("client_says_paid");
+    // A second reference doesn't replace the first.
+    expect(await ask(server, "claim_invoice_paid", claim("999999999999"))).toBe("client_says_paid");
+    expect(row("invoices", invoice).utr).toBe("123456789012");
   });
 
-  it("reports the licence with the waiting payment link", async () => {
-    await as("service_role", null, async () => {
-      expect((await attempt("select public.licence_status($1) as l", ["c".repeat(64)])).rows[0]?.l).toBeNull();
-      const licence = (await attempt("select public.licence_status($1) as l", [hash])).rows[0]?.l as Record<
-        string,
-        unknown
-      >;
-      expect(licence).toMatchObject({
-        status: "trial",
-        invoice_id: invoice,
-        invoice_key: key,
-        invoice_status: "client_says_paid"
-      });
-      expect(licence.covered_until).toBe(shift(10));
-      expect(licence.pauses_after).toBe(shift(17));
+  it("tells the client's SyncNine about the waiting link", async () => {
+    expect(await ask(server, "licence_status", { hash: "c".repeat(64) })).toBeNull();
+    expect(await ask(server, "licence_status", { hash })).toEqual({
+      status: "trial",
+      covered_until: shift(10),
+      pauses_after: shift(17),
+      invoice_id: invoice,
+      invoice_key: key,
+      invoice_status: "client_says_paid"
     });
+    expect((await view()).licence_checked_at).not.toBeNull();
   });
 
-  it("marks paid, extending from the end of the free days, once", async () => {
-    await as("authenticated", admin, async () => {
-      const marked = await attempt("select public.mark_invoice_paid($1) as d", [invoice]);
-      expect(marked.error).toBe("");
-      const again = await attempt("select public.mark_invoice_paid($1) as d", [invoice]);
-      expect(dateText(again.rows[0]?.d)).toBe(dateText(marked.rows[0]?.d));
-      const overview = await attempt("select status, paid_until from public.client_overview where id = $1", [client]);
-      expect(overview.rows[0]?.status).toBe("active");
-      expect(dateText(overview.rows[0]?.paid_until)).toBe(dateText(marked.rows[0]?.d));
-      const events = await attempt("select kind from public.events where client_id = $1 order by id", [client]);
-      expect(events.rows.map((row) => row.kind)).toEqual(["link_made", "client_says_paid", "marked_paid"]);
-    });
-    await as("service_role", null, async () => {
-      const licence = (await attempt("select public.licence_status($1) as l", [hash])).rows[0]?.l as Record<
-        string,
-        unknown
-      >;
-      expect(licence).toMatchObject({ status: "active", invoice_id: null });
-    });
+  it("marks it paid once, from the end of the free days", async () => {
+    const until = await ask(staff, "mark_invoice_paid", { invoice });
+    expect(until).toBe(addDays(addMonths(shift(11), 1), -1));
+    expect(await ask(staff, "mark_invoice_paid", { invoice })).toBe(until);
+    expect(await view()).toMatchObject({ status: "active", paid_until: until });
+    expect((await view()).last_paid_at).toBe(row("invoices", invoice).paid_at);
+    expect(row("invoices", invoice).marked_by).toBe(admin);
+    expect(await kinds()).toEqual(
+      ["client_added", "workspace_made", "link_made", "client_says_paid", "marked_paid"].map((kind) => ({ kind }))
+    );
+    expect(await ask(server, "licence_status", { hash })).toMatchObject({ status: "active", invoice_id: null });
+    expect(await ask(staff, "cancel_invoice", { invoice })).toBe(false);
   });
 
-  it("starts a lapsed client's next period today", async () => {
-    await as("authenticated", admin, async () => {
-      const added = await attempt(
-        "insert into public.clients (name, cycle, paid_until) values ('Lead 004', 'yearly', $1) returning id",
-        [shift(-40)]
-      );
-      const lapsed = String(added.rows[0]?.id);
-      expect((await attempt("select status from public.client_overview where id = $1", [lapsed])).rows[0]?.status).toBe(
-        "expired"
-      );
-      const made = await attempt("select public.create_invoice($1) as id", [lapsed]);
-      const row = await attempt("select amount_paise, period_start from public.invoices where id = $1", [
-        made.rows[0]?.id
-      ]);
-      expect(row.rows[0]?.amount_paise).toBe(1000000);
-      expect(dateText(row.rows[0]?.period_start)).toBe(today);
-    });
+  it("starts a lapsed client's next period today, and a late one's where it ended", async () => {
+    const add = (name: string, paid: string) =>
+      ask(staff, "add_client", { values: { name, cycle: "yearly", offer: false, paid_until: paid } });
+    const lapsed = await ask(staff, "create_invoice", { client: await add("Lead 004", shift(-8)) });
+    expect(row("invoices", lapsed)).toMatchObject({ amount_paise: 1000000, period_start: today, number: 2 });
+    const late = await ask(staff, "create_invoice", { client: await add("Lead 005", shift(-7)) });
+    expect(row("invoices", late)).toMatchObject({ period_start: shift(-6), number: 3 });
+  });
+
+  it("pauses, cancels and reopens, and cancelling ends a waiting link", async () => {
+    await ask(staff, "pause_client", { id: client, pause: true });
+    expect((await view()).status).toBe("paused");
+    await ask(staff, "pause_client", { id: client, pause: false });
+    const link = await ask(staff, "create_invoice", { client });
+    await ask(staff, "cancel_client", { id: client, cancel: true });
+    expect((await view()).status).toBe("cancelled");
+    expect(row("invoices", link).status).toBe("cancelled");
+    expect(await refusal(staff, "mark_invoice_paid", { invoice: link })).toBe("invoice cancelled");
+    expect(await refusal(staff, "create_invoice", { client })).toBe("client cancelled");
+    await ask(staff, "cancel_client", { id: client, cancel: false });
+    expect((await view()).status).toBe("active");
+    expect((await kinds())?.slice(-6).map(({ kind }) => kind)).toEqual([
+      "paused",
+      "resumed",
+      "link_made",
+      "cancelled",
+      "link_cancelled",
+      "reopened"
+    ]);
+  });
+
+  it("notes changed details and dates apart", async () => {
+    const values = { name: "Customer 1", cycle: "monthly", offer: false, free_until: null, paid_until: shift(3) };
+    await ask(staff, "save_client", { id: client, values });
+    await ask(staff, "save_client", { id: client, values: { ...values, notes: "Calls on Mondays" } });
+    const { data } = await staff
+      .from("events")
+      .select("kind, detail, staff(name)")
+      .order("id", { ascending: false })
+      .limit(2);
+    expect(data).toEqual([
+      { kind: "details_changed", detail: "", staff: { name: "Admin" } },
+      { kind: "dates_changed", detail: `Free until none, paid until ${shift(3)}`, staff: { name: "Admin" } }
+    ]);
+    expect((await view()).status).toBe("due");
+  });
+
+  it("finds clients by status and by name, with odd letters as themselves", async () => {
+    const names = async (which: object) =>
+      (await ask(staff, "client_overview", which)).map((found: { name: string }) => found.name);
+    expect(await names({})).toEqual(["Customer 1", "Lead 004", "Lead 005"]);
+    expect(await names({ statuses: ["due"] })).toEqual(["Customer 1"]);
+    expect(await names({ search: "LEAD" })).toEqual(["Lead 004", "Lead 005"]);
+    expect(await names({ search: "%" })).toEqual([]);
+    expect(await names({ limit: 1 })).toEqual(["Customer 1"]);
+  });
+
+  it("shows nothing to someone who isn't signed in", async () => {
+    for (const table of ["clients", "invoices", "settings", "staff", "events"])
+      expect((await nobody.from(table).select("*")).error?.code, table).toBe("42501");
+    for (const name of Object.keys(schema.functions)) expect((await nobody.rpc(name)).error?.code, name).toBe("42501");
+  });
+
+  it("keeps passwords, sessions and clients' keys from the team, and deletes nothing", async () => {
+    for (const table of ["accounts", "sessions", "links", "visitor_hits"])
+      expect((await owner.from(table).select("*")).error?.code, table).toBe("42501");
+    for (const name of ["invoice_for_payment", "claim_invoice_paid", "licence_status", "add_account", "make_link"])
+      expect((await owner.rpc(name)).error?.code, name).toBe("42501");
+    for (const table of ["clients", "invoices", "events", "settings"])
+      expect((await owner.from(table).delete().is("id", null)).error?.code, table).toBe("42501");
+    expect((await owner.from("clients").insert({ name: "Mine" })).error?.code).toBe("42501");
+    expect((await owner.from("clients").update({ paid_until: "2099-01-01" }).eq("id", client)).error?.code).toBe(
+      "42501"
+    );
   });
 });
 
-describe("launch offer", () => {
+describe("the launch offer", () => {
+  const { engine, owner, admin: staff, server, row } = testConsole();
+  engine.update("settings", { upi_id: "name@bank" }, "1");
   const add = (name: string, offer = true, cycle = "monthly") =>
-    attempt("insert into public.clients (name, offer, cycle) values ($1, $2, $3) returning id", [name, offer, cycle]);
+    staff.rpc("add_client", { values: { name, offer, cycle } });
+  const save = (id: string, values: object) =>
+    staff.rpc("save_client", { id, values: { name: "Offer", cycle: "monthly", offer: true, ...values } });
   const used = async () =>
-    Number((await db.query<{ n: number }>("select count(*)::int as n from public.clients where offer")).rows[0]?.n);
-  const kinds = async (client: string) =>
-    (await attempt("select kind, detail from public.events where client_id = $1 order by id", [client])).rows;
+    (await staff.from("clients").select("id", { count: "exact", head: true }).eq("offer", true)).count;
+  const lastEvent = async (client: string) =>
+    (
+      await staff
+        .from("events")
+        .select("kind, detail")
+        .eq("client_id", client)
+        .like("kind", "offer%")
+        .order("id", { ascending: false })
+        .limit(1)
+    ).data?.[0];
   let first = "";
 
-  it("starts at 3,499 a month with 20% off for 20 clients", () => {
-    expect(started).toEqual({
+  it("starts at 3,499 a month with 20% off for 20 clients", async () => {
+    const { data } = await staff
+      .from("settings")
+      .select("monthly_price_paise, yearly_price_paise, offer_percent, offer_places")
+      .maybeSingle();
+    expect(data).toEqual({
       monthly_price_paise: 349900,
       yearly_price_paise: null,
       offer_percent: 20,
@@ -246,155 +255,59 @@ describe("launch offer", () => {
   });
 
   it("charges a client on the offer 2,799 and keeps the full price on the link", async () => {
-    await db.exec("update public.settings set monthly_price_paise = 349900");
-    await as("authenticated", admin, async () => {
-      first = String((await add("Offer 1")).rows[0]?.id);
-      const link = await attempt("select public.create_invoice($1) as id", [first]);
-      const row = await attempt(
-        "select amount_paise, list_price_paise, discount_percent, access_key from public.invoices where id = $1",
-        [link.rows[0]?.id]
-      );
-      expect(row.rows[0]).toMatchObject({ amount_paise: 279900, list_price_paise: 349900, discount_percent: 20 });
-      const full = String((await add("Full price", false)).rows[0]?.id);
-      const fullLink = await attempt("select public.create_invoice($1) as id", [full]);
-      const fullRow = await attempt(
-        "select amount_paise, list_price_paise, discount_percent from public.invoices where id = $1",
-        [fullLink.rows[0]?.id]
-      );
-      expect(fullRow.rows[0]).toEqual({ amount_paise: 349900, list_price_paise: 349900, discount_percent: 0 });
-      await db.exec("reset role; set role service_role");
-      const page = await attempt("select public.invoice_for_payment($1, $2) as p", [
-        link.rows[0]?.id,
-        row.rows[0]?.access_key
-      ]);
-      expect(page.rows[0]?.p).toMatchObject({ amount_paise: 279900, list_price_paise: 349900, discount_percent: 20 });
+    first = (await add("Offer 1")).data;
+    const link = row("invoices", await ask(staff, "create_invoice", { client: first }));
+    const prices = { amount_paise: 279900, list_price_paise: 349900, discount_percent: 20 };
+    expect(link).toMatchObject(prices);
+    expect(await ask(server, "invoice_for_payment", { invoice: link.id, key: link.access_key })).toMatchObject(prices);
+    const full = (await add("Full price", false)).data;
+    expect(row("invoices", await ask(staff, "create_invoice", { client: full }))).toMatchObject({
+      amount_paise: 349900,
+      list_price_paise: 349900,
+      discount_percent: 0
     });
-  });
-
-  it("rounds like the app does", async () => {
-    for (const [price, percent] of [
-      [349900, 20],
-      [99950, 10],
-      [100, 90],
-      [100000000, 33],
-      [349900, 0]
-    ] as const) {
-      const row = await db.query<{ p: number }>("select public.offer_price($1, $2) as p", [price, percent]);
-      expect(row.rows[0]?.p, `${price} at ${percent}%`).toBe(offerPrice(price, percent));
-    }
   });
 
   it("is for monthly billing only", async () => {
-    await as("authenticated", admin, async () => {
-      expect((await add("Yearly", true, "yearly")).error).toContain("clients_offer_is_monthly");
-      expect((await attempt("update public.clients set cycle = 'yearly' where id = $1", [first])).ok).toBe(false);
-    });
+    expect((await add("Yearly", true, "yearly")).error?.message).toContain("offer_is_monthly");
+    expect((await save(first, { cycle: "yearly" })).error?.code).toBe("23514");
+    expect(row("clients", first).cycle).toBe("monthly");
   });
 
   it("gives 20 places and refuses the 21st client, new or old", async () => {
-    await as("authenticated", admin, async () => {
-      for (let number = 2; number <= 20; number += 1) {
-        const added = await add(`Offer ${number}`);
-        expect(added.error, `Offer ${number}`).toBe("");
-      }
-      expect((await add("Offer 21")).error).toContain("no places left");
-      const later = String((await add("Offer 21", false)).rows[0]?.id);
-      expect((await attempt("update public.clients set offer = true where id = $1", [later])).error).toContain(
-        "no places left"
-      );
-      // Saving someone who already has a place still works.
-      expect((await attempt("update public.clients set offer = true, notes = 'x' where id = $1", [first])).error).toBe(
-        ""
-      );
-    });
+    for (let number = 2; number <= 20; number += 1) expect((await add(`Offer ${number}`)).error).toBeNull();
+    expect((await add("Offer 21")).error?.message).toBe("no places left");
+    const later = (await add("Offer 21", false)).data;
+    expect((await save(later, {})).error?.message).toBe("no places left");
+    // Saving someone who already has a place still works.
+    expect((await save(first, { notes: "x" })).error).toBeNull();
     expect(await used()).toBe(20);
   });
 
   it("opens a place when a client cancels, and reopening doesn't take it back", async () => {
-    await as("authenticated", admin, async () => {
-      await attempt("update public.clients set cancelled_at = now() where id = $1", [first]);
-      expect(await used()).toBe(19);
-      expect((await kinds(first)).at(-1)).toEqual({ kind: "offer_ended", detail: "" });
-      expect((await add("Next client")).error).toBe("");
-      const back = await attempt("update public.clients set cancelled_at = null where id = $1 returning offer", [
-        first
-      ]);
-      expect(back.rows[0]?.offer).toBe(false);
-      expect((await attempt("update public.clients set offer = true where id = $1", [first])).ok).toBe(false);
-    });
+    await ask(staff, "cancel_client", { id: first, cancel: true });
+    expect(await used()).toBe(19);
+    expect(await lastEvent(first)).toEqual({ kind: "offer_ended", detail: "" });
+    // Someone who has left can't hold a place.
+    expect((await save(first, {})).error).toBeNull();
+    expect(await used()).toBe(19);
+    expect((await add("Next client")).error).toBeNull();
+    await ask(staff, "cancel_client", { id: first, cancel: false });
+    expect(row("clients", first).offer).toBe(false);
+    expect((await save(first, {})).error?.message).toBe("no places left");
     expect(await used()).toBe(20);
   });
 
   it("lets the owner add places or stop the offer without taking it from anyone", async () => {
-    await as("authenticated", admin, async () => {
-      expect((await attempt("update public.settings set offer_places = 50")).affected).toBe(0);
-    });
-    await as("authenticated", owner, async () => {
-      expect((await attempt("update public.settings set offer_places = 21")).affected).toBe(1);
-      expect((await attempt("update public.clients set offer = true where id = $1", [first])).error).toBe("");
-      expect((await kinds(first)).at(-1)).toEqual({ kind: "offer_given", detail: "20% off" });
-      expect((await attempt("update public.settings set offer_places = 0")).affected).toBe(1);
-      expect((await add("Too late")).error).toContain("no places left");
-      expect((await attempt("update public.settings set offer_percent = 0")).ok).toBe(false);
-    });
+    const places = (db: DatabaseClient, count: number) =>
+      db.from("settings").update({ offer_places: count }).eq("id", true).select("offer_places");
+    expect((await places(staff, 50)).data).toEqual([]);
+    expect((await places(owner, 21)).data).toEqual([{ offer_places: 21 }]);
+    expect((await save(first, {})).error).toBeNull();
+    expect(await lastEvent(first)).toEqual({ kind: "offer_given", detail: "20% off" });
+    expect((await places(owner, 0)).data).toEqual([{ offer_places: 0 }]);
+    expect((await add("Too late")).error?.message).toBe("no places left");
+    expect((await owner.from("settings").update({ offer_percent: 0 }).eq("id", true)).error?.code).toBe("23514");
     expect(await used()).toBe(21);
-  });
-
-  it("shows the offer in the client list", async () => {
-    await as("authenticated", admin, async () => {
-      expect((await attempt("select offer from public.client_overview where id = $1", [first])).rows[0]?.offer).toBe(
-        true
-      );
-    });
-  });
-
-  it("upgrades a console in use: prices, clients and payments stay as they were", async () => {
-    const old = await migratedDatabase({ before: "20261227000001" });
-    await old.exec(`
-      update public.settings set monthly_price_paise = 99900;
-      insert into public.clients (name) values ('Customer 1');
-      select public.create_invoice((select id from public.clients));
-    `);
-    await migratedDatabase({ from: "20261227000001", into: old });
-    const settings = await old.query("select monthly_price_paise, offer_percent, offer_places from public.settings");
-    expect(settings.rows).toEqual([{ monthly_price_paise: 99900, offer_percent: 20, offer_places: 20 }]);
-    const invoices = await old.query("select amount_paise, list_price_paise, discount_percent from public.invoices");
-    expect(invoices.rows).toEqual([{ amount_paise: 99900, list_price_paise: 99900, discount_percent: 0 }]);
-    expect((await old.query("select offer from public.client_overview")).rows).toEqual([{ offer: false }]);
-    await old.close();
-  }, 60_000);
-});
-
-describe("access", () => {
-  it("signed out: reads nothing and calls nothing", async () => {
-    await as("anon", null, async () => {
-      for (const table of ["clients", "invoices", "settings", "staff", "events", "client_overview"]) {
-        expect((await attempt(`select * from public.${table} limit 1`)).ok, table).toBe(false);
-      }
-      expect((await attempt("select public.licence_status($1)", [hash])).ok).toBe(false);
-      expect((await attempt("select public.invoice_for_payment(gen_random_uuid(), 'x')")).ok).toBe(false);
-    });
-  });
-  it("signed in without a staff row: sees nothing and can't pay or mark", async () => {
-    await as("authenticated", stranger, async () => {
-      expect((await attempt("select * from public.clients")).rows).toHaveLength(0);
-      expect((await attempt("select * from public.client_overview")).rows).toHaveLength(0);
-      expect((await attempt("insert into public.clients (name) values ('Mine')")).ok).toBe(false);
-      expect((await attempt("select public.claim_invoice_paid(gen_random_uuid(), 'x', '123456789012')")).ok).toBe(
-        false
-      );
-    });
-  });
-  it("staff can't delete clients or invoices", async () => {
-    await as("authenticated", admin, async () => {
-      expect((await attempt("delete from public.clients")).ok).toBe(false);
-      expect((await attempt("delete from public.invoices")).ok).toBe(false);
-    });
-  });
-  it("every table has row-level security", async () => {
-    const unprotected = await attempt(
-      "select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity"
-    );
-    expect(unprotected.rows).toEqual([]);
   });
 });

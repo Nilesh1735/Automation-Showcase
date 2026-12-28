@@ -18,16 +18,11 @@ export const statusNames: Record<SubscriptionStatus, string> = {
   cancelled: "Cancelled"
 };
 
-/** Ink for working copies, red for those that need attention, plain for the rest. */
+/** Ink for subscriptions that work, red for those that need attention, plain for the rest. */
 export function statusTone(status: SubscriptionStatus): "ink" | "red" | "plain" {
   if (status === "active" || status === "trial") return "ink";
   if (status === "due" || status === "overdue" || status === "expired" || status === "unpaid") return "red";
   return "plain";
-}
-
-/** Whether a client's copy works: everything but these keeps running. */
-export function copyRuns(status: SubscriptionStatus) {
-  return status !== "unpaid" && status !== "expired" && status !== "paused" && status !== "cancelled";
 }
 
 export const invoiceStatusNames: Record<InvoiceStatus, string> = {
@@ -158,6 +153,15 @@ export function paymentMessage({
   ].join("\n");
 }
 
+/** The message that sends a client the link for choosing their SyncNine password. */
+export const workspaceMessage = (name: string, link: string) =>
+  [
+    `Hi ${name},`,
+    "Your SyncNine is ready. Choose your password here:",
+    link,
+    "The link works once, for two days."
+  ].join("\n");
+
 /** wa.me link to a number (digits with country code), or to any chat when there's no number. */
 export function whatsappLink(phone: string, text: string) {
   const to = /^\d{8,15}$/.test(phone) ? phone : "";
@@ -170,17 +174,4 @@ export function normalizePhone(value: string) {
   if (digits.startsWith("+")) digits = digits.slice(1);
   else if (digits.startsWith("00")) digits = digits.slice(2);
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
-}
-
-/** A copy's address typed in a form: https, host only, no trailing slash. */
-export function normalizeSiteUrl(value: string) {
-  const trimmed = value.trim().replace(/\/+$/, "");
-  if (!trimmed) return "";
-  try {
-    const url = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
-    if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash) return null;
-    return `https://${url.host.toLowerCase()}`;
-  } catch {
-    return null;
-  }
 }

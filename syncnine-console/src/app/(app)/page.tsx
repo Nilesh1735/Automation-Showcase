@@ -1,30 +1,28 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PaymentTable, type PaymentWithClient } from "@/components/PaymentRows";
-import { Empty, Notice, Pill, param, Stats, ViewHead } from "@/components/ui";
+import { Empty, Notice, Pill, Stats, ViewHead } from "@/components/ui";
 import { mustAnswer } from "@/lib/answers";
 import { dateLabel, rupees, statusNames, statusTone } from "@/lib/billing";
-import { type ClientRow, clientColumns, getSettings, invoiceColumns, monthlyValue } from "@/lib/console";
+import { type ClientRow, clientList, getSettings, invoiceColumns, monthlyValue } from "@/lib/console";
+import { staffClient } from "@/lib/db/server";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-export default async function Page(props: PageProps<"/">) {
+export default async function Page() {
   await requireStaff();
-  const query = await props.searchParams;
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  const [{ data: clientData, error: clientError }, { data: claimData, error: claimError }] = await Promise.all([
-    supabase.from("client_overview").select(clientColumns).order("name").limit(2000),
-    supabase
+  const [settings, clients, { data: claimData, error }] = await Promise.all([
+    getSettings(),
+    clientList(),
+    staffClient()
       .from("invoices")
       .select(`${invoiceColumns}, clients(name)`)
       .eq("status", "client_says_paid")
       .order("claimed_at")
       .limit(50)
   ]);
-  mustAnswer({ error: clientError }, { error: claimError });
-  const clients = (clientData ?? []) as ClientRow[];
+  mustAnswer({ error });
   const claims = (claimData ?? []) as unknown as PaymentWithClient[];
   const count = (...statuses: ClientRow["status"][]) => clients.filter((item) => statuses.includes(item.status)).length;
   const paying = clients.filter(
@@ -49,10 +47,14 @@ export default async function Page(props: PageProps<"/">) {
           </Link>
         }
       />
-      {param(query.reason) === "owner-only" && <Notice>Only the owner can open that page.</Notice>}
       {noPrices && (
         <Notice href="/settings" link="Open Settings">
           Set the {settings.plan_name} plan&apos;s prices before making payment links.
+        </Notice>
+      )}
+      {!settings.upi_id && (
+        <Notice href="/settings" link="Open Settings">
+          Add the UPI ID payments go to before making payment links.
         </Notice>
       )}
       <Stats
@@ -80,8 +82,8 @@ export default async function Page(props: PageProps<"/">) {
       <section className="anc-table-card" aria-labelledby="attention">
         <h2 id="attention">Renewals</h2>
         <p className="anc-field-help">
-          Due soon, overdue, or expired. Overdue copies keep working for {settings.grace_days} days after their paid
-          time ends, then pause.
+          Due soon, overdue, or expired. An overdue client&apos;s SyncNine keeps working for {settings.grace_days} days
+          after their paid time ends, then pauses.
         </p>
         {attention.length === 0 ? (
           <Empty>No renewals coming up.</Empty>

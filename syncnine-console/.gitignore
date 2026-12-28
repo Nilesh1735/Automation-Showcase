@@ -40,7 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 !.env.example
-!.env.production
 
 # Cloudflare build output
 .open-next
@@ -53,3 +52,6 @@ next-env.d.ts
 
 # Database backups (npm run backup) hold customers' details and belong outside this folder
 backups/
+
+# What `next dev` keeps: its database
+.data/

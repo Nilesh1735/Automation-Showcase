@@ -360,6 +360,7 @@ a.anc-live-media:hover { transform: translateY(-3px); border-color: var(--a9-lin
 .anc-table-tools { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
 .anc-table-card .anc-table-tools, .anc-table-card > .anc-table-search { margin-bottom: 14px; }
 .anc-table-search { width: 100%; max-width: 280px; }
+.anc-table-search:has(> button) { grid-template-columns: minmax(0, 1fr) auto; }
 .anc-table-detail td { background: var(--a9-soft); }
 .anc-table-detail p + p { margin-top: 6px; }
 .anc-post-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px; }

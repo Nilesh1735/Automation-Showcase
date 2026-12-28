@@ -1,25 +1,20 @@
-import { createServerClient } from "@supabase/ssr";
-import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { contentSecurityPolicy } from "@/lib/csp";
-import { networkChecks, type RpcClient, takeHits, visitorIp } from "@/lib/limiter";
-import { readStaffSession, signedByProject, signingKeysFor } from "@/lib/staff-session";
-import { cookieOptions } from "@/lib/supabase/cookies";
-import { timedFetch } from "@/lib/supabase/fetch";
+import { readSigned } from "@/lib/session";
+import { sessionCookie, signingKey } from "@/lib/signing";
 
 const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Matches serverActions.bodySizeLimit in next.config.ts. */
 const maxActionBytes = 64 * 1024;
 
 /**
- * Paths anyone may reach: sign-in, clients' pay pages (each needs its own key), the licence check (needs a key) and the
- * health check (says only whether the console works).
+ * Paths anyone may reach: the sign-in and choose-a-password pages, clients' pay pages (each needs its own key), the
+ * licence check and the backup tool's calls (both need a key) and the health check (says only whether the Console
+ * works).
  */
 export function isPublicPath(path: string) {
   return (
-    path === "/login" ||
-    path === "/api/licence" ||
-    path === "/api/health" ||
+    ["/login", "/password", "/api/licence", "/api/health", "/api/studio"].includes(path) ||
     /^\/pay\/[0-9a-f-]{36}(\/receipt)?$/.test(path)
   );
 }
@@ -46,32 +41,14 @@ export function refuseServerAction(request: Request) {
   return host && host === expected ? null : new Response("Forbidden", { status: 403 });
 }
 
-let limiter: { url: string; client: RpcClient } | null = null;
-
-/** A session refresh is a call to Supabase Auth, so refreshes are counted per network. */
-async function refreshAllowed(request: NextRequest, url: string) {
-  const secret = process.env.SUPABASE_SECRET_KEY;
-  const ip = visitorIp((name) => request.headers.get(name));
-  if (!secret || !ip) return false;
-  if (limiter?.url !== url) {
-    limiter = {
-      url,
-      client: createClient(url, secret, {
-        global: { fetch: timedFetch },
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
-      }) as unknown as RpcClient
-    };
-  }
-  const pass = await takeHits(limiter.client, "refresh", await networkChecks(secret, "refresh", ip));
-  return pass.ok;
-}
-
 /**
  * Sends plain-http visits to https and gives every page a Content-Security-Policy with a fresh nonce. Everything but
- * the public paths needs a staff session, checked without calling Supabase Auth unless the session needs refreshing.
+ * the public paths needs a sign-in cookie this app made. That costs no database call; whether the session still
+ * counts is checked by every page and action (requireStaff).
  */
 export async function proxy(request: NextRequest) {
-  const host = (request.headers.get("host") ?? request.nextUrl.host).replace(/:\d+$/, "");
+  const fullHost = request.headers.get("host") ?? request.nextUrl.host;
+  const host = fullHost.replace(/:\d+$/, "");
   if (cameOverHttp(request) && !localHosts.has(host)) {
     return NextResponse.redirect(`https://${host}${request.nextUrl.pathname}${request.nextUrl.search}`, 308);
   }
@@ -79,75 +56,26 @@ export async function proxy(request: NextRequest) {
   if (refused) return refused;
 
   const path = request.nextUrl.pathname;
+  if (!isPublicPath(path)) {
+    const cookie = request.cookies.get(sessionCookie)?.value;
+    if (!(await readSigned(await signingKey("session"), "session", cookie))) {
+      if (path.startsWith("/api/")) return new NextResponse("Sign in first", { status: 401 });
+      const login = request.nextUrl.clone();
+      login.pathname = "/login";
+      login.search = "";
+      return NextResponse.redirect(login);
+    }
+  }
+
   const nonce = btoa(crypto.randomUUID());
-  const csp = contentSecurityPolicy({ nonce, dev: process.env.NODE_ENV === "development" });
-  const forward = () => {
-    const headers = new Headers(request.headers);
-    headers.set("x-nonce", nonce);
-    headers.set("Content-Security-Policy", csp);
-    const response = NextResponse.next({ request: { headers } });
-    response.headers.set("Cache-Control", "private, no-store");
-    return response;
-  };
-  const withPolicy = (response: NextResponse) => {
-    response.headers.set("Content-Security-Policy", csp);
-    return response;
-  };
-
-  let response = forward();
-  if (isPublicPath(path)) return withPolicy(response);
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return withPolicy(response);
-
-  const session = readStaffSession(request.cookies.getAll(), url);
-  const supabase = () =>
-    createServerClient(url, key, {
-      global: { fetch: timedFetch },
-      cookieOptions,
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll: (items) => {
-          for (const { name, value } of items) request.cookies.set(name, value);
-          response = forward();
-          for (const { name, value, options } of items) response.cookies.set(name, value, options);
-        }
-      }
-    });
-  const claimsSub = async (jwks?: Awaited<ReturnType<typeof signingKeysFor>>) => {
-    try {
-      const { data } = await supabase().auth.getClaims(undefined, jwks ? { jwks } : undefined);
-      return Boolean(data?.claims?.sub);
-    } catch {
-      return false;
-    }
-  };
-  let signedIn = false;
-  if (session.state === "fresh") {
-    const jwks = await signingKeysFor(session.kid, url, key);
-    if (jwks) signedIn = await claimsSub(jwks);
-  } else if (session.state === "stale") {
-    // A page opening preloads its links all at once. Renewing the session for each of them at the same moment used
-    // up the renewal limit and sent people to the sign-in page every hour; preloads are skipped instead (the click
-    // that follows renews it once).
-    if (request.headers.has("next-router-prefetch") || request.headers.has("next-router-segment-prefetch")) {
-      return new NextResponse(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
-    }
-    const jwks = await signingKeysFor(session.kid, url, key);
-    if (jwks && (await signedByProject(session.token, jwks.keys)) && (await refreshAllowed(request, url)))
-      signedIn = await claimsSub();
-  }
-
-  if (!signedIn) {
-    if (path.startsWith("/api/")) return new NextResponse("Sign in first", { status: 401 });
-    const login = request.nextUrl.clone();
-    login.pathname = "/login";
-    login.search = "";
-    const redirect = NextResponse.redirect(login);
-    if (session.state === "junk") for (const name of session.cookies) redirect.cookies.delete(name);
-    return redirect;
-  }
-  return withPolicy(response);
+  const csp = contentSecurityPolicy({ nonce, host: fullHost, dev: process.env.NODE_ENV === "development" });
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("Content-Security-Policy", csp);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
 }
 
 export const config = {

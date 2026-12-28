@@ -1,5 +1,6 @@
 // Builds this app, puts it live, then checks the live copy. If the new version doesn't work, the one before it goes
-// back. Run the new migrations first: a rollback changes the code, not the database.
+// back. Each database takes a new version's table changes when it's next opened, and a rollback doesn't undo them: only
+// add things the older code can ignore.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";

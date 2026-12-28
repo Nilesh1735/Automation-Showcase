@@ -2,10 +2,10 @@
 
 import { refresh } from "next/cache";
 import { isGstin, isUpiId, parseRupees } from "@/lib/billing";
+import { staffClient } from "@/lib/db/server";
 import { done, type FormState, failed, field } from "@/lib/forms";
 import { logProblem } from "@/lib/problem";
 import { staffWithRole } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 /** A price field: empty means no price yet (no links for that cycle), otherwise rupees of at least ₹1. */
 function price(form: FormData, name: string, max: number) {
@@ -45,8 +45,7 @@ export async function saveSettingsAction(_state: FormState, form: FormData): Pro
   if (offerPlaces === undefined) return failed("The number of clients on the offer must be from 0 to 1000.");
   const gstin = field(form, "gstin", 15).toUpperCase();
   if (gstin && !isGstin(gstin)) return failed("Check the GSTIN: it has 15 characters, like 22AAAAA0000A1Z5.");
-  const supabase = await staffClient();
-  const { data, error } = await supabase
+  const { data, error } = await staffClient()
     .from("settings")
     .update({
       plan_name: planName,

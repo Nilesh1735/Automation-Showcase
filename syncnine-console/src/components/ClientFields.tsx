@@ -40,15 +40,6 @@ export function ClientFields({ client, offer }: { client?: ClientRow; offer: Off
         defaultValue={client?.email}
         autoComplete="off"
       />
-      <label htmlFor={`${id}-site`}>Their copy&apos;s address</label>
-      <input
-        id={`${id}-site`}
-        name="site_url"
-        maxLength={200}
-        defaultValue={client?.site_url}
-        placeholder="https://crm.example.com"
-        autoComplete="off"
-      />
       <label htmlFor={`${id}-cycle`}>Billing</label>
       <select id={`${id}-cycle`} name="cycle" defaultValue={client?.cycle ?? "monthly"}>
         <option value="monthly">Monthly</option>

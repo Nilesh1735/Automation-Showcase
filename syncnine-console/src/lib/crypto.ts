@@ -14,6 +14,10 @@ export async function hmacSha256Hex(secret: string, message: string) {
   return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
 }
 
+export async function sha256Hex(message: string) {
+  return hex(await crypto.subtle.digest("SHA-256", encoder.encode(message)));
+}
+
 /** Compares two strings in time that doesn't depend on where they differ. */
 export function safeEqual(a: string, b: string) {
   if (a.length !== b.length) return false;

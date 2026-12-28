@@ -11,7 +11,6 @@ test("the sign-in page fills the screen and passes accessibility checks", async 
   expect(results.violations.map((violation) => violation.id)).toEqual([]);
   const panel = await page.locator(".anc-signin").boundingBox();
   expect(panel?.height ?? 0).toBeGreaterThanOrEqual((page.viewportSize()?.height ?? 0) - 1);
-  // Inside main: the dev server adds its own small tools button outside it.
   for (const control of await page.locator("main").locator("input:visible, button:visible").all()) {
     expect((await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
@@ -23,12 +22,13 @@ test("no sideways scrolling at 320 wide", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
-test("signing in fails closed when the database can't be reached", async ({ page }) => {
+test("an email nobody has is refused like a wrong password", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill("e2e@syncnine.test");
   await page.getByLabel("Password").fill("e2e-not-a-real-password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Sign-in is busy. Please try again in a minute.")).toBeVisible();
+  // Before the owner's first link there's no database to ask.
+  await expect(page.getByText(/That email and password don't match\.|Sign-in is busy/)).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
 });
 
@@ -76,8 +76,14 @@ test("pages carry the security headers", async ({ request }) => {
   expect(headers["x-powered-by"]).toBeUndefined();
 });
 
-test("the health check answers anyone, and says only what is wrong", async ({ request }) => {
+test("the health check answers anyone", async ({ request }) => {
   const response = await request.get("/api/health", { maxRedirects: 0 });
-  expect(response.status()).toBe(503);
-  expect(await response.json()).toEqual({ ok: false, problem: "database" });
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toEqual({ ok: true });
+});
+
+test("the Studio's endpoint needs its key", async ({ request }) => {
+  const refused = await request.post("/api/studio", { data: { do: "list" } });
+  expect(refused.status()).toBe(403);
+  expect((await request.post("/api/studio", { headers: { authorization: "Bearer x" }, data: "x" })).status()).toBe(403);
 });

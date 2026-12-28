@@ -119,7 +119,7 @@ export default async function Page() {
                 required
                 defaultValue={settings.reminder_days}
               />
-              <label htmlFor="grace-days">Grace days after paid time ends, before the copy pauses</label>
+              <label htmlFor="grace-days">Grace days after paid time ends, before SyncNine pauses</label>
               <input
                 id="grace-days"
                 name="grace_days"
