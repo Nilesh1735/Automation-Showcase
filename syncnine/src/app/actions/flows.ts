@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { whatsappAccount } from "@/lib/connections";
+import { serviceClient } from "@/lib/db/server";
 import { normalizePhone } from "@/lib/domain";
 import {
   type FlowCategory,
@@ -27,7 +28,6 @@ import {
 } from "@/lib/meta/whatsapp";
 import { sendWhatsAppFlow } from "@/lib/outbound";
 import { requireStaff, staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 
 const adminsOnly = "Only owners and admins can change forms.";
 

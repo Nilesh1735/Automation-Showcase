@@ -1,7 +1,8 @@
 import "server-only";
 import { cache } from "react";
+import { mustAnswer } from "@/lib/answers";
 import { type Cycle, type InvoiceStatus, offerPrice, type SubscriptionStatus } from "@/lib/billing";
-import { staffClient } from "@/lib/supabase/server";
+import { staffClient } from "@/lib/db/server";
 
 /** Business dates and times are shown in India's time. */
 export const timeZone = "Asia/Kolkata";
@@ -26,7 +27,6 @@ export type ClientRow = {
   contact_name: string;
   phone: string;
   email: string;
-  site_url: string;
   cycle: Cycle;
   free_until: string | null;
   paid_until: string | null;
@@ -35,7 +35,8 @@ export type ClientRow = {
   licence_checked_at: string | null;
   notes: string;
   created_at: string;
-  has_licence: boolean;
+  /** Their own SyncNine, once it's made. */
+  workspace: string | null;
   covered_until: string | null;
   status: SubscriptionStatus;
   last_paid_at: string | null;
@@ -63,29 +64,38 @@ export type InvoiceRow = {
 
 export const settingsColumns =
   "seller_name, plan_name, monthly_price_paise, yearly_price_paise, upi_id, payee_name, grace_days, reminder_days, gstin, offer_percent, offer_places";
-export const clientColumns =
-  "id, name, contact_name, phone, email, site_url, cycle, free_until, paid_until, paused, cancelled_at, licence_checked_at, notes, created_at, has_licence, covered_until, status, last_paid_at, offer";
 export const invoiceColumns =
   "id, client_id, number, cycle, period_start, period_end, amount_paise, list_price_paise, discount_percent, status, utr, claimed_at, paid_at, access_key, created_at";
 
 /** The plan, prices and UPI details, read as the signed-in staff member. */
 export const getSettings = cache(async (): Promise<Settings> => {
-  const supabase = await staffClient();
-  const { data, error } = await supabase.from("settings").select(settingsColumns).maybeSingle();
+  const { data, error } = await staffClient().from("settings").select(settingsColumns).maybeSingle();
   if (error || !data) throw new Error(`SyncNine Console: settings couldn't be read (${error?.message ?? "no row"}).`);
   return data as Settings;
 });
 
 /** How many clients hold a place in the offer. Cancelled clients never do. */
 export const offerPlacesUsed = cache(async (): Promise<number> => {
-  const supabase = await staffClient();
-  const { count, error } = await supabase
+  const { count, error } = await staffClient()
     .from("clients")
     .select("id", { count: "exact", head: true })
     .eq("offer", true);
   if (error) throw new Error(`SyncNine Console: the offer's places couldn't be counted (${error.message}).`);
   return count ?? 0;
 });
+
+/** Clients with their status and last payment, by name: those with some statuses, or some words in their name. */
+export async function clientList(which: { statuses?: SubscriptionStatus[]; search?: string; limit?: number } = {}) {
+  const { data, error } = await staffClient().rpc("client_overview", which);
+  mustAnswer({ error });
+  return data as ClientRow[];
+}
+
+export async function clientById(id: string) {
+  const { data, error } = await staffClient().rpc("client_overview", { id });
+  mustAnswer({ error });
+  return (data as ClientRow[])[0] ?? null;
+}
 
 type Billed = Pick<ClientRow, "cycle" | "offer">;
 

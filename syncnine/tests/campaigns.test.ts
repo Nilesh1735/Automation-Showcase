@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Row } from "./support/tables";
+import type { Row } from "@/lib/db/engine";
 
 const mocks = vi.hoisted(() => ({
-  database: null as ReturnType<typeof import("./support/tables").memoryDatabase> | null,
+  database: null as ReturnType<typeof import("./support/workspace").testWorkspace> | null,
   send: vi.fn()
 }));
-vi.mock("@/lib/supabase/server", () => ({ serviceClient: () => mocks.database?.client }));
+vi.mock("@/lib/db/server", () => ({ serviceClient: () => mocks.database?.server }));
 vi.mock("@/lib/outbound", () => ({ sendWhatsAppTemplate: mocks.send }));
 vi.mock("@/lib/connect", () => ({ renewInstagramToken: vi.fn() }));
 vi.mock("@/lib/publishing", () => ({ publishPost: vi.fn(), publishColumns: "" }));
@@ -23,18 +23,22 @@ import { resendFailedAction, resumeCampaignAction } from "@/app/actions/campaign
 import { maxTries, nextHold } from "@/lib/campaign-hold";
 import { type GraphError, sendTrouble } from "@/lib/meta/graph";
 import { runCampaigns } from "@/lib/scheduler";
-import { memoryDatabase } from "./support/tables";
+import { testWorkspace } from "./support/workspace";
 
 const campaignId = "11111111-1111-4111-8111-111111111111";
 const start = new Date("2026-12-27T10:00:00.000Z");
 const later = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
 const outage = { ok: false, error: "Couldn't reach Meta.", trouble: "meta" };
 
-let database: ReturnType<typeof memoryDatabase>;
-const campaign = () => database.state.tables.campaigns?.[0] as Row;
-const people = () => database.state.tables.campaign_recipients as Row[];
+const templateId = "22222222-2222-4222-8222-222222222222";
+let database: ReturnType<typeof testWorkspace>;
+const campaign = () => database.row("campaigns", campaignId);
+const people = () => database.engine.find("campaign_recipients", "1", [], "order by id");
 const statuses = () => people().map((row) => row.status);
-const logs = () => (database.state.tables.logs ?? []).map((row) => row.body as string);
+const logs = () => database.engine.find("logs", "1", [], "order by id").map((row) => row.body as string);
+const setCampaign = (values: Row) => database.engine.update("campaigns", values, "id = ?", [campaignId]);
+const setPerson = (index: number, values: Row) =>
+  database.engine.update("campaign_recipients", values, "id = ?", [people()[index]?.id]);
 const form = () => {
   const data = new FormData();
   data.set("campaign", campaignId);
@@ -43,37 +47,25 @@ const form = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  database = memoryDatabase();
+  database = testWorkspace();
   mocks.database = database;
   mocks.send.mockImplementation(async (phone: string) => ({ ok: true, id: `wamid.${phone}` }));
-  database.state.tables.settings = [{ id: true, opt_in_only: false }];
-  database.state.tables.campaigns = [
-    {
-      id: campaignId,
-      name: "Festive offer",
-      status: "sending",
-      variables: {},
-      header_media_path: "",
-      send_at: start.toISOString(),
-      hold_until: null,
-      hold_reason: "",
-      holds: 0,
-      held_since: null,
-      templates: { id: "t1", name: "offer", language: "en", status: "APPROVED", components: [] }
-    }
-  ];
-  database.state.tables.campaign_recipients = [1, 2, 3].map((id) => ({
-    id,
-    campaign_id: campaignId,
-    phone: `91980000000${id}`,
-    name: "",
-    values: {},
-    status: "pending",
-    error: "",
-    meta_id: null,
-    sent_at: null,
-    tries: 0
-  }));
+  database.engine.insert("templates", {
+    id: templateId,
+    name: "offer",
+    language: "en",
+    category: "MARKETING",
+    status: "APPROVED"
+  });
+  database.engine.insert("campaigns", {
+    id: campaignId,
+    name: "Festive offer",
+    template_id: templateId,
+    status: "sending",
+    send_at: start
+  });
+  for (const last of [1, 2, 3])
+    database.engine.insert("campaign_recipients", { campaign_id: campaignId, phone: `91980000000${last}` });
 });
 
 describe("campaigns", () => {
@@ -123,8 +115,8 @@ describe("campaigns", () => {
   });
 
   it("gives up on one number that never gets through, not on the campaign", async () => {
-    database.state.tables.campaign_recipients = people().slice(0, 1);
-    Object.assign(people()[0] as Row, { tries: maxTries - 1 });
+    database.engine.remove("campaign_recipients", "id <> ?", [people()[0]?.id]);
+    setPerson(0, { tries: maxTries - 1 });
     mocks.send.mockResolvedValue(outage);
     await runCampaigns(start);
     expect(statuses()).toEqual(["failed"]);
@@ -138,17 +130,17 @@ describe("campaigns", () => {
   });
 
   it("never finishes a campaign because the database didn't answer", async () => {
-    database.state.down.add("campaign_recipients");
+    database.down.add("campaign_recipients");
     await runCampaigns(start);
     expect(campaign().status).toBe("sending");
-    database.state.down.clear();
-    database.state.down.add("settings");
+    database.down.clear();
+    database.down.add("settings");
     expect(await runCampaigns(start)).toBe(0);
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
   it("pauses after a day, and Try again starts it", async () => {
-    Object.assign(campaign(), { holds: 20, held_since: later(-24 * 60).toISOString() });
+    setCampaign({ holds: 20, held_since: later(-24 * 60) });
     mocks.send.mockResolvedValue(outage);
     await runCampaigns(start);
     expect(campaign()).toMatchObject({ status: "paused", hold_until: null, hold_reason: "Couldn't reach Meta." });
@@ -157,11 +149,10 @@ describe("campaigns", () => {
   });
 
   it("sends a finished campaign again only to the people it failed for", async () => {
-    Object.assign(campaign(), { status: "done" });
-    const [one, two, three] = people();
-    Object.assign(one as Row, { status: "failed", error: "Couldn't reach Meta." });
-    Object.assign(two as Row, { status: "delivered", meta_id: "wamid.2" });
-    Object.assign(three as Row, { status: "skipped", error: "This customer replied STOP." });
+    setCampaign({ status: "done" });
+    setPerson(0, { status: "failed", error: "Couldn't reach Meta." });
+    setPerson(1, { status: "delivered", meta_id: "wamid.2" });
+    setPerson(2, { status: "skipped", error: "This customer replied STOP." });
     expect(await resendFailedAction({ error: "" }, form())).toMatchObject({
       done: "Sending again to 1 person. It starts within a minute."
     });

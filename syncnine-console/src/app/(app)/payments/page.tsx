@@ -5,8 +5,8 @@ import { Empty, param, Stats, ViewHead } from "@/components/ui";
 import { mustAnswer } from "@/lib/answers";
 import { type InvoiceStatus, rupees } from "@/lib/billing";
 import { invoiceColumns } from "@/lib/console";
+import { staffClient } from "@/lib/db/server";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Payments" };
 
@@ -28,16 +28,16 @@ export default async function Page(props: PageProps<"/payments">) {
   await requireStaff();
   const query = await props.searchParams;
   const show = filters.find(([id]) => id === param(query.show)) ?? filters[0];
-  const supabase = await staffClient();
+  const db = staffClient();
   const now = new Date();
   const [{ data, error }, { data: monthData, error: monthError }] = await Promise.all([
-    supabase
+    db
       .from("invoices")
       .select(`${invoiceColumns}, clients(name)`)
       .in("status", show?.[2] ?? [])
       .order("created_at", { ascending: false })
       .limit(200),
-    supabase.from("invoices").select("amount_paise").eq("status", "paid").gte("paid_at", monthStart(now)).limit(5000)
+    db.from("invoices").select("amount_paise").eq("status", "paid").gte("paid_at", monthStart(now)).limit(5000)
   ]);
   mustAnswer({ error }, { error: monthError });
   const rows = ((data ?? []) as unknown as PaymentWithClient[]).sort((a, b) => order[a.status] - order[b.status]);

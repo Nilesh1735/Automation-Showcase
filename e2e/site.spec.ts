@@ -220,7 +220,7 @@ test.describe("cards and links", () => {
     await expect(bar.getByRole("link", { name: "Websites & stores" })).toHaveAttribute("href", "https://websites.agentninestudio.com");
     await expect(bar.getByRole("link", { name: "AI & automation" })).toHaveAttribute("aria-current", "page");
     const footer = page.locator("footer");
-    await expect(footer.getByText("From the team behind AgentNine.", { exact: false })).toBeVisible();
+    await expect(footer.getByText("Automation builds by AgentNine Studio, ready to try live.")).toBeVisible();
     await expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "https://agentninestudio.com/terms");
     await expect(footer.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "https://agentninestudio.com/privacy");
   });

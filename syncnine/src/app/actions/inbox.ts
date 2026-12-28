@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { serviceClient, staffClient } from "@/lib/db/server";
 import { normalizePhone } from "@/lib/domain";
 import { done, type FormState, failed, field, isUuid, stillUploading, uploadedFiles } from "@/lib/forms";
 import { captureLead } from "@/lib/lead-capture";
@@ -15,7 +16,6 @@ import {
 } from "@/lib/outbound";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
-import { serviceClient, staffClient } from "@/lib/supabase/server";
 import { readTemplateChoice } from "@/lib/template-choice";
 
 /** A reply typed in a chat: text (or a file on WhatsApp). */
@@ -99,8 +99,8 @@ export async function updateChatAction(_: FormState, form: FormData): Promise<Fo
   const assignee = field(form, "assignee", 40);
   if (!statuses.has(status)) return failed("Choose a status.");
   if (assignee && !isUuid(assignee)) return failed("Choose who handles it.");
-  const supabase = await staffClient();
-  const { error } = await supabase
+  const db = await staffClient();
+  const { error } = await db
     .from("conversations")
     .update({ status, assignee: assignee || null })
     .eq("id", id);
@@ -120,8 +120,8 @@ export async function updateChatAction(_: FormState, form: FormData): Promise<Fo
 export async function markReadAction(conversationId: string) {
   await requireStaff();
   if (!isUuid(conversationId)) return;
-  const supabase = await staffClient();
-  await supabase.from("conversations").update({ unread: 0 }).eq("id", conversationId).gt("unread", 0);
+  const db = await staffClient();
+  await db.from("conversations").update({ unread: 0 }).eq("id", conversationId).gt("unread", 0);
 }
 
 /** Direct message: an approved template to any number. */

@@ -5,6 +5,7 @@ import { addLeadNoteAction, deleteLeadAction, saveLeadAction } from "@/app/actio
 import { ActionForm } from "@/components/ActionForm";
 import { StageFields } from "@/components/leads/StageFields";
 import { Empty, Notice, Pill, param, ViewHead, when } from "@/components/ui";
+import { staffClient } from "@/lib/db/server";
 import { channelNames, dateKey } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
 import { getLeadSettings } from "@/lib/lead-settings";
@@ -12,7 +13,6 @@ import { dateLabel, leadName, leadSourceNames, safeStage } from "@/lib/leads";
 import { chatHref, type LeadRow } from "@/lib/leads-query";
 import { getSettings } from "@/lib/settings";
 import { isAdminRole, requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Lead" };
 
@@ -32,22 +32,22 @@ type EventRow = {
 export default async function Page(props: PageProps<"/leads/[id]">) {
   const [staff, { id }, query] = await Promise.all([requireStaff(), props.params, props.searchParams]);
   if (!isUuid(id)) notFound();
-  const [settings, { stageNames }, supabase] = await Promise.all([getSettings(), getLeadSettings(), staffClient()]);
+  const [settings, { stageNames }, db] = await Promise.all([getSettings(), getLeadSettings(), staffClient()]);
   const [{ data, error }, { data: eventRows }, { data: team }] = await Promise.all([
-    supabase
+    db
       .from("leads")
       .select(
         "id, contact_id, channel, name, username, phone, source, source_detail, need, answers, ad, stage, lost_reason, assignee, follow_up_on, follow_up_note, enquiries, created_at, closed_at, contacts(conversations(id, channel))"
       )
       .eq("id", id)
       .maybeSingle(),
-    supabase
+    db
       .from("lead_events")
       .select("id, kind, stage, body, actor, created_at")
       .eq("lead_id", id)
       .order("id", { ascending: false })
       .limit(200),
-    supabase.from("staff").select("user_id, name").order("name")
+    db.from("staff").select("user_id, name").order("name")
   ]);
   if (error) throw new Error(`SyncNine: a lead couldn't be read (${error.code}).`);
   if (!data) notFound();

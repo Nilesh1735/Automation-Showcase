@@ -10,7 +10,7 @@ export function mustAnswer(...answers: ({ error?: { message: string } | null } |
   }
 }
 
-/** Supabase answers at most this many rows at a time. */
+/** Long lists are read this many rows at a time. */
 export const mostRows = 1000;
 
 /** Every row of a long list, read a page at a time. null when a page couldn't be read: half a list looks whole. */

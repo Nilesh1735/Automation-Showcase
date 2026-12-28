@@ -1,8 +1,9 @@
 import "server-only";
-import { readCappedBytes } from "@/lib/body";
-import { serviceClient } from "@/lib/supabase/server";
-
-const bucket = "media";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { siteUrl } from "@/lib/env";
+import { type FileStore, type FilesNamespace, fileAddress, objectStore, uploadAddress } from "@/lib/files";
+import { signingKey } from "@/lib/signing";
+import { currentWorkspace } from "@/lib/workspace";
 
 export const maxMediaBytes = 64 * 1024 * 1024;
 
@@ -36,57 +37,54 @@ export function isKeptType(mime: string) {
   return Boolean(extensions[mime.split(";")[0]?.trim() ?? ""]);
 }
 
-/** Saves a file in the private media bucket under `folder` and returns its path. */
+export async function fileStore(): Promise<FileStore> {
+  if (process.env.NODE_ENV !== "production") return (await import("@/lib/local-files")).localStore();
+  const { FILES } = getCloudflareContext().env as unknown as { FILES?: FilesNamespace };
+  if (!FILES) throw new Error("FILES isn't set up in wrangler.jsonc.");
+  return objectStore(FILES);
+}
+
+/** Every business's files sit under its own id, and a path without it is all the rest of the app ever sees. */
+const nameOf = async (path: string) => `${await currentWorkspace()}/${path}`;
+
+/** Saves a file under `folder` and returns its path. */
 export async function storeMedia(folder: string, blob: Blob, mime: string) {
   const path = `${folder}/${crypto.randomUUID()}.${extensionFor(mime)}`;
-  const { error } = await serviceClient()
-    .storage.from(bucket)
-    .upload(path, blob, { contentType: mime.split(";")[0], upsert: false });
-  if (error) throw new Error(`Couldn't keep the file (${error.message}).`);
+  const type = mime.split(";")[0]?.trim() || "application/octet-stream";
+  if (!(await (await fileStore()).put(await nameOf(path), blob, type, blob.size)))
+    throw new Error("Couldn't keep the file.");
   return path;
 }
 
 /** A link to a stored file that works for `seconds` (staff viewing, or Meta fetching a post's media). */
 export async function signedMediaUrl(path: string, seconds = 3600) {
-  const { data, error } = await serviceClient().storage.from(bucket).createSignedUrl(path, seconds);
-  return error ? null : data.signedUrl;
+  return `${siteUrl()}${await fileAddress(await signingKey("file"), await nameOf(path), seconds)}`;
 }
 
 export async function signedMediaUrls(paths: string[], seconds = 3600) {
-  if (paths.length === 0) return new Map<string, string>();
-  const { data } = await serviceClient().storage.from(bucket).createSignedUrls(paths, seconds);
-  const links = new Map<string, string>();
-  for (const item of data ?? []) if (item.path && item.signedUrl) links.set(item.path, item.signedUrl);
-  return links;
-}
-
-export async function removeMedia(paths: string[]) {
-  if (paths.length > 0) await serviceClient().storage.from(bucket).remove(paths);
+  const links = await Promise.all(paths.map(async (path) => [path, await signedMediaUrl(path, seconds)] as const));
+  return new Map(links);
 }
 
 /** A stored file's bytes; null when it isn't there, "too-large" when it is over `maxBytes`. */
 export async function readMedia(path: string, maxBytes = maxHeldBytes): Promise<Blob | "too-large" | null> {
-  const link = await signedMediaUrl(path, 120);
-  if (!link) return null;
   try {
-    const response = await fetch(link, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      return null;
+    const file = await (await fileStore()).get(await nameOf(path));
+    if (!file) return null;
+    if (file.size > maxBytes) {
+      await file.body.cancel().catch(() => undefined);
+      return "too-large";
     }
-    const bytes = await readCappedBytes(response, maxBytes);
-    if (!bytes) return "too-large";
-    return new Blob([bytes], { type: response.headers.get("content-type") ?? "" });
+    return new Blob([await new Response(file.body).arrayBuffer()], { type: file.type });
   } catch {
     return null;
   }
 }
 
 /** Where a browser may upload one file straight to storage (server actions stop at 4 MB). */
-export async function uploadTicket(mime: string) {
+export async function uploadTicket(mime: string, size: number) {
   const month = new Date().toISOString().slice(0, 7);
   const path = `uploads/${month}/${crypto.randomUUID()}.${extensionFor(mime)}`;
-  const { data, error } = await serviceClient().storage.from(bucket).createSignedUploadUrl(path);
-  if (error || !data) throw new Error(`Couldn't prepare the upload (${error?.message ?? "no ticket"}).`);
-  return { path: data.path, token: data.token };
+  const type = mime.split(";")[0]?.trim() ?? "";
+  return { path, address: await uploadAddress(await signingKey("file"), await nameOf(path), { size, type }) };
 }

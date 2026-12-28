@@ -19,7 +19,7 @@ export function cleanText(value: unknown, max: number) {
   return value.replace(controlCharacters, "").trim().slice(0, max);
 }
 
-/** Keeps a search to characters that are safe inside a PostgREST filter. */
+/** Keeps a search to characters that are safe inside an or() filter. */
 export function safeSearch(value: string) {
   const text = value
     .replace(/[^\p{L}\p{N} @._+-]/gu, "")

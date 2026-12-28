@@ -1,11 +1,11 @@
 import { csvRows } from "@/lib/csv";
+import { serviceClient } from "@/lib/db/server";
 import { type Channel, channelNames } from "@/lib/domain";
 import { getLeadSettings } from "@/lib/lead-settings";
 import { answerSummary, type LeadSource, type LeadStage, leadSourceNames } from "@/lib/leads";
 import { staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 
-/** Supabase answers at most 1,000 rows at a time, so the leads come in pages. */
+/** The leads come in pages, so a long list never sits in memory all at once. */
 const pageSize = 1000;
 const maxPages = 20;
 

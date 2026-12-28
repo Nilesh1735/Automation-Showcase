@@ -1,7 +1,7 @@
 import { allRows } from "@/lib/answers";
 import { csvRows } from "@/lib/csv";
+import { serviceClient } from "@/lib/db/server";
 import { staffWithRole } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
 
 /** The WhatsApp opt-out list as a CSV file. Owners and admins only. */
 export async function GET() {

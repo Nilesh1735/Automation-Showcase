@@ -4,11 +4,9 @@ import { addClientAction } from "@/app/actions/clients";
 import { ActionForm } from "@/components/ActionForm";
 import { ClientFields } from "@/components/ClientFields";
 import { Empty, Pill, param, ViewHead, when } from "@/components/ui";
-import { mustAnswer } from "@/lib/answers";
 import { cycleNames, dateLabel, type SubscriptionStatus, statusNames, statusTone } from "@/lib/billing";
-import { type ClientRow, clientColumns, getSettings, offerPlacesUsed, timeZone } from "@/lib/console";
+import { clientList, getSettings, offerPlacesUsed, timeZone } from "@/lib/console";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Clients" };
 
@@ -27,13 +25,11 @@ export default async function Page(props: PageProps<"/clients">) {
   const query = await props.searchParams;
   const show = filters.find(([id]) => id === param(query.show)) ?? filters[0];
   const search = param(query.q).trim().slice(0, 80);
-  const supabase = await staffClient();
-  let request = supabase.from("client_overview").select(clientColumns).order("name").limit(500);
-  if (show?.[2].length) request = request.in("status", show[2]);
-  if (search) request = request.ilike("name", `%${search.replace(/[\\%_]/g, (match) => `\\${match}`)}%`);
-  const [{ data, error }, settings, used] = await Promise.all([request, getSettings(), offerPlacesUsed()]);
-  mustAnswer({ error });
-  const clients = (data ?? []) as ClientRow[];
+  const [clients, settings, used] = await Promise.all([
+    clientList({ statuses: show?.[2], search, limit: 500 }),
+    getSettings(),
+    offerPlacesUsed()
+  ]);
   const now = new Date();
   const linkFor = (id: string) => {
     const params = new URLSearchParams();
@@ -47,7 +43,7 @@ export default async function Page(props: PageProps<"/clients">) {
     <div className="anc-social-view">
       <ViewHead
         title="Clients"
-        text="Every business with a SyncNine copy, their subscription, and when they last paid."
+        text="Every business with a SyncNine subscription, and when they last paid."
         actions={
           <a className="anc-button anc-button-small" href="#add-client">
             Add a client
@@ -96,7 +92,7 @@ export default async function Page(props: PageProps<"/clients">) {
                   <th scope="col">Billing</th>
                   <th scope="col">Covered until</th>
                   <th scope="col">Last payment</th>
-                  <th scope="col">Copy checked in</th>
+                  <th scope="col">SyncNine checked in</th>
                 </tr>
               </thead>
               <tbody>
@@ -106,11 +102,7 @@ export default async function Page(props: PageProps<"/clients">) {
                       <Link className="anc-inline-link" href={`/clients/${item.id}`}>
                         {item.name}
                       </Link>
-                      {(item.contact_name || item.site_url) && (
-                        <span className="anc-table-sub">
-                          {[item.contact_name, item.site_url.replace(/^https:\/\//, "")].filter(Boolean).join(", ")}
-                        </span>
-                      )}
+                      {item.contact_name && <span className="anc-table-sub">{item.contact_name}</span>}
                     </th>
                     <td>
                       <Pill tone={statusTone(item.status)}>{statusNames[item.status]}</Pill>
@@ -122,8 +114,8 @@ export default async function Page(props: PageProps<"/clients">) {
                     <td>{dateLabel(item.covered_until) || "Not paid yet"}</td>
                     <td>{item.last_paid_at ? when(item.last_paid_at, timeZone, now) : "None yet"}</td>
                     <td>
-                      {!item.has_licence
-                        ? "No key yet"
+                      {!item.workspace
+                        ? "Not made yet"
                         : item.licence_checked_at
                           ? when(item.licence_checked_at, timeZone, now)
                           : "Not yet"}
@@ -139,7 +131,7 @@ export default async function Page(props: PageProps<"/clients">) {
       <section className="anc-box" aria-labelledby="add-client">
         <h2 id="add-client">Add a client</h2>
         <p className="anc-field-help">
-          Add the business, then make a payment link and a licence key on its page. Give a free period by setting its
+          Add the business, then make their SyncNine and a payment link on its page. Give a free period by setting its
           end date; leave it empty to start from the first payment.
         </p>
         <ActionForm action={addClientAction} submit="Add client" busy="Adding...">

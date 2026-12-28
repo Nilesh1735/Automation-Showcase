@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   paused: false
 }));
 
-vi.mock("@/lib/supabase/server", () => {
+vi.mock("@/lib/db/server", () => {
   const query = (table: string) => {
     const answer = () => ({ data: state.tables[table] ?? null, error: null, count: 0 });
     const chain: unknown = new Proxy(() => undefined, {

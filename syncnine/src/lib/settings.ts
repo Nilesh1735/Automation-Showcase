@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
+import { serviceClient } from "@/lib/db/server";
 import { isValidHours, type OpeningDay } from "@/lib/domain";
-import { serviceClient } from "@/lib/supabase/server";
 
 export type Settings = {
   business_name: string;

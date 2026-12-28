@@ -7,18 +7,6 @@ function required(name: string) {
   return value;
 }
 
-export function supabaseUrl() {
-  return required("NEXT_PUBLIC_SUPABASE_URL");
-}
-
-export function supabasePublishableKey() {
-  return required("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
-}
-
-export function supabaseSecretKey() {
-  return required("SUPABASE_SECRET_KEY");
-}
-
 /** 32 random bytes, base64. Seals tokens and app secrets before they are stored. */
 export function encryptionKey() {
   return required("SYNCNINE_ENCRYPTION_KEY");
@@ -29,10 +17,19 @@ export function cronSecret() {
   return process.env.CRON_SECRET ?? "";
 }
 
+/** Shared with the SyncNine Console, which makes workspaces (/api/studio), and with the backup tool. */
+export function studioKey() {
+  return process.env.STUDIO_KEY ?? "";
+}
+
 /** The public address of this copy, no trailing slash. Webhook and sign-in addresses are built from it. */
 export function siteUrl() {
   return (process.env.SITE_URL || "http://localhost:3000").replace(/\/$/, "");
 }
+
+const localAddress = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+/** Whether this copy runs on someone's own computer. A real one always has an https address. */
+const isLocal = () => localAddress.test(siteUrl());
 
 /** Meta's Graph API version. Override with META_GRAPH_VERSION when Meta retires this one. */
 export function graphVersion() {
@@ -42,13 +39,12 @@ export function graphVersion() {
 
 /**
  * Where Graph API calls go. Only tests change these, to point at a local stand-in for Meta; on a real copy they stay
- * unset. A non-https address is refused outside development so a stray setting can't send tokens in the clear.
+ * unset. A real copy refuses an address that isn't https, so a stray setting can't send tokens in the clear.
  */
 export function graphHosts() {
   const pick = (value: string | undefined, fallback: string) => {
     if (!value) return fallback;
-    const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value);
-    return value.startsWith("https://") || (local && process.env.NODE_ENV !== "production") ? value : fallback;
+    return value.startsWith("https://") || (localAddress.test(value) && isLocal()) ? value : fallback;
   };
   return {
     facebook: pick(process.env.META_GRAPH_BASE_URL, "https://graph.facebook.com"),
@@ -60,21 +56,14 @@ export function graphHosts() {
 }
 
 /**
- * The SyncNine Console's address, for copies sold as a subscription (with LICENSE_KEY). Empty on the Studio's own
- * copy. Only https, except a local address in development.
+ * The SyncNine Console's address, which workspaces sold as a subscription check in with. Only https, except on
+ * someone's own computer.
  */
 export function consoleUrl() {
   const value = (process.env.CONSOLE_URL ?? "").trim().replace(/\/+$/, "");
   if (!value) return "";
-  const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value);
-  if (local && process.env.NODE_ENV !== "production") return value;
+  if (localAddress.test(value) && isLocal()) return value;
   return /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(value) ? value : "";
-}
-
-/** This copy's licence key from the console (a secret). */
-export function licenseKey() {
-  const value = (process.env.LICENSE_KEY ?? "").trim();
-  return /^snl_[A-Za-z0-9_-]{43}$/.test(value) ? value : "";
 }
 
 /** How many campaign messages one scheduler run sends. Keep it under the Workers plan's subrequest limit. */

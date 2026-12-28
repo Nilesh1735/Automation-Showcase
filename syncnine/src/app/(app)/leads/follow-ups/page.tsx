@@ -4,13 +4,13 @@ import { followUpAction } from "@/app/actions/leads";
 import { ActionForm } from "@/components/ActionForm";
 import { Empty, MoreLink, Pill, param, ViewHead } from "@/components/ui";
 import { listSteps } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import { dateKey } from "@/lib/domain";
 import { getLeadSettings } from "@/lib/lead-settings";
 import { dateLabel, type FollowUpState, followUpState, leadName } from "@/lib/leads";
 import { chatHref, type LeadRow, leadColumns } from "@/lib/leads-query";
 import { getSettings } from "@/lib/settings";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Follow-ups" };
 
@@ -24,7 +24,7 @@ const groups: [Exclude<FollowUpState, "none">, string, string][] = [
 ];
 
 export default async function Page(props: PageProps<"/leads/follow-ups">) {
-  const [staff, settings, leadSettings, supabase, query] = await Promise.all([
+  const [staff, settings, leadSettings, db, query] = await Promise.all([
     requireStaff(),
     getSettings(),
     getLeadSettings(),
@@ -35,16 +35,11 @@ export default async function Page(props: PageProps<"/leads/follow-ups">) {
   const steps = listSteps(param(query.more), 3);
   const most = steps * step;
   const today = dateKey(new Date(), settings.time_zone);
-  let request = supabase
-    .from("leads")
-    .select(leadColumns)
-    .not("follow_up_on", "is", null)
-    .order("follow_up_on")
-    .limit(most);
+  let request = db.from("leads").select(leadColumns).not("follow_up_on", "is", null).order("follow_up_on").limit(most);
   if (mine) request = request.eq("assignee", staff.userId);
   const [{ data, error }, { data: team }] = await Promise.all([
     request,
-    supabase.from("staff").select("user_id, name").order("name")
+    db.from("staff").select("user_id, name").order("name")
   ]);
   const rows = (data ?? []) as unknown as LeadRow[];
   const people = new Map((team ?? []).map((member) => [member.user_id as string, member.name as string]));

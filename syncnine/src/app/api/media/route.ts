@@ -9,6 +9,5 @@ export async function GET(request: Request) {
   if (!/^(?:whatsapp\/in|uploads\/\d{4}-\d{2})\/[0-9a-f-]{36}\.[a-z0-9]{2,4}$/.test(path)) {
     return new NextResponse("Not found", { status: 404 });
   }
-  const link = await signedMediaUrl(path, 300);
-  return link ? NextResponse.redirect(link) : new NextResponse("Not found", { status: 404 });
+  return NextResponse.redirect(await signedMediaUrl(path, 300));
 }

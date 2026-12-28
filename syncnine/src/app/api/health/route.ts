@@ -1,4 +1,4 @@
-import { serviceClient } from "@/lib/supabase/server";
+import { directoryClient } from "@/lib/db/server";
 
 /** One answer is kept this long, so a flood of checks can't become a flood of database calls. */
 const keepMs = 15_000;
@@ -8,22 +8,12 @@ const schedulerLateMs = 5 * 60_000;
 let last: { at: number; problem: string } | null = null;
 
 async function findProblem(now: number) {
-  try {
-    const { data, error } = await serviceClient()
-      .from("settings")
-      .select("last_tick_at")
-      .eq("id", true)
-      .retry(false)
-      .abortSignal(AbortSignal.timeout(3000))
-      .maybeSingle();
-    if (error || !data) return "database";
-    return now - Date.parse(data.last_tick_at ?? "") < schedulerLateMs ? "" : "scheduler";
-  } catch {
-    return "database";
-  }
+  const { data, error } = await directoryClient().rpc("last_run", {}, 3000);
+  if (error) return "database";
+  return now - Date.parse(data ?? "") < schedulerLateMs ? "" : "scheduler";
 }
 
-/** Whether this copy works: its database answers and its scheduler has run. Anyone may ask, so it says nothing else. */
+/** Whether SyncNine works: its database answers and its scheduler has run. Anyone may ask, so it says nothing else. */
 export async function GET() {
   const now = Date.now();
   if (!last || now - last.at > keepMs) last = { at: now, problem: await findProblem(now) };

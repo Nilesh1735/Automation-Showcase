@@ -2,17 +2,12 @@ import { payUrl, type SubscriptionStatus } from "@/lib/billing";
 import { randomToken } from "@/lib/crypto";
 
 /**
- * Licence keys connect a client's SyncNine copy to the console. The console keeps only the key's SHA-256, so the key
- * is shown once when it's made and set on the copy as its LICENSE_KEY secret.
+ * A licence key is how a client's SyncNine checks in with the Console. It's made with their SyncNine, which keeps it;
+ * the Console keeps only its SHA-256.
  */
 export const newLicenceKey = () => `snl_${randomToken(32)}`;
 
 export const isLicenceKey = (value: string) => /^snl_[A-Za-z0-9_-]{43}$/.test(value);
-
-export async function sha256Hex(text: string) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 
 /** The key from an "Authorization: Bearer <key>" header, or "" when it isn't one. */
 export function bearerKey(header: string | null) {
@@ -41,7 +36,7 @@ export type LicenceAnswer = {
   pay_url: string | null;
 };
 
-/** What the licence check answers a copy, from the database's licence_status row; null for anything unexpected. */
+/** What the licence check answers, from the database's licence_status row; null for anything unexpected. */
 export function licenceAnswer(row: unknown, site: string): LicenceAnswer | null {
   if (!row || typeof row !== "object") return null;
   const value = row as Record<string, unknown>;

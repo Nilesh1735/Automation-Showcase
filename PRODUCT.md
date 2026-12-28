@@ -20,7 +20,7 @@ Every card carries one label:
 
 ## Positioning
 
-Part of AgentNine Studio (agentninestudio.com), "from the team behind AgentNine". AgentNine (agentnine.pro) is a separate product. Never call the Studio a "services arm". Planned for `automation.agentninestudio.com`. The Websites Showcase (repo Nilesh1735/ECOM) is the first showcase; this is the second.
+Part of AgentNine Studio (agentninestudio.com). Products say "From AgentNine Studio", never "from the team behind AgentNine". AgentNine (agentnine.pro) is a separate product. Never call the Studio a "services arm". Planned for `automation.agentninestudio.com`. The Websites Showcase (repo Nilesh1735/ECOM) is the first showcase; this is the second.
 
 ## Facts on hand (use only these)
 

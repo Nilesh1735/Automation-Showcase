@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Cloudflare limits how many outside calls (each Supabase query, each Meta request) one Worker run may make: 50 on
- * Workers Free, 10,000 on Workers Paid. Past it, every further call fails. worker.ts counts each run's calls here, so
- * long jobs (webhook deliveries, campaign batches) stop cleanly before the limit and carry on in the next run instead
- * of failing halfway. Set SUBREQUEST_LIMIT in wrangler.jsonc to the plan's limit.
+ * Cloudflare limits how many outside calls (each request to Meta) one Worker run may make: 50 on Workers Free, 10,000
+ * on Workers Paid. Past it, every further call fails. worker.ts counts each run's calls here, so long jobs (webhook
+ * deliveries, campaign batches) stop cleanly before the limit and carry on in the next run instead of failing halfway.
+ * Set SUBREQUEST_LIMIT in wrangler.jsonc to the plan's limit.
  *
  * The store sits on globalThis because worker.ts and the Next.js bundle each get their own copy of this module.
  */

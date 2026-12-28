@@ -1,14 +1,13 @@
 import { signOutAction } from "@/app/actions/auth";
 import { Brand } from "@/components/Brand";
 import { ConsoleNav } from "@/components/ConsoleNav";
+import { staffClient } from "@/lib/db/server";
 import { requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 /** The signed-in frame: the header, the menu and the chosen page. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const staff = await requireStaff();
-  const supabase = await staffClient();
-  const { count } = await supabase
+  const { count } = await staffClient()
     .from("invoices")
     .select("id", { count: "exact", head: true })
     .eq("status", "client_says_paid");

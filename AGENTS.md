@@ -19,7 +19,7 @@
 - Visitors never see the word "demo". Buttons say "Try it live".
 - Short, plain copy. No AI-sounding lines, no jargon, no em dashes.
 - Don't invent features, prices, ratings, reviews, user counts, client names or results. Use only facts from each tool's own site or the owner.
-- Where a line about AgentNine is needed: "From the team behind AgentNine." Never call the Studio a "services arm".
+- Products are "From AgentNine Studio" (owner, 28 December 2026), never "from the team behind AgentNine". Never call the Studio a "services arm".
 
 ## Data rules
 

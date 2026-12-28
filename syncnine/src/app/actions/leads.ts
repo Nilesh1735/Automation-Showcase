@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { getConnection } from "@/lib/connections";
+import { staffClient } from "@/lib/db/server";
 import { dateKey, normalizePhone } from "@/lib/domain";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
 import { captureLead } from "@/lib/lead-capture";
@@ -20,7 +21,6 @@ import {
 import { addLog } from "@/lib/logs";
 import { getSettings } from "@/lib/settings";
 import { requireStaff, staffWithRole } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 const adminsOnly = "Only owners and admins can change this.";
 const notFound = "That lead wasn't found.";
@@ -52,8 +52,8 @@ export async function addLeadAction(_: FormState, form: FormData): Promise<FormS
   if (!saved) return failed();
   const note = field(form, "note", 2000);
   if (note) {
-    const supabase = await staffClient();
-    await supabase.from("lead_events").insert({ lead_id: saved.id, kind: "note", body: note, actor: staff.userId });
+    const db = await staffClient();
+    await db.from("lead_events").insert({ lead_id: saved.id, kind: "note", body: note, actor: staff.userId });
   }
   redirect(`/leads/${saved.id}${saved.created ? "" : "?updated=1"}`);
 }
@@ -65,13 +65,8 @@ export async function moveLeadAction(_: FormState, form: FormData): Promise<Form
   const from = safeStage(field(form, "from", 20));
   const to = from && nextStage(from);
   if (!isUuid(id) || !from || !to) return failed(notFound);
-  const supabase = await staffClient();
-  const { data, error } = await supabase
-    .from("leads")
-    .update({ stage: to })
-    .eq("id", id)
-    .eq("stage", from)
-    .select("id");
+  const db = await staffClient();
+  const { data, error } = await db.from("leads").update({ stage: to }).eq("id", id).eq("stage", from).select("id");
   if (error) return failed();
   refresh();
   if (!data?.length) return failed("Someone else already moved this lead.");
@@ -96,8 +91,8 @@ export async function saveLeadAction(_: FormState, form: FormData): Promise<Form
   const typed = field(form, "phone", 30);
   const phone = typed ? normalizePhone(typed) : "";
   if (phone === null) return failed("Type the number with its country code, like 919876543210.");
-  const supabase = await staffClient();
-  const { data, error } = await supabase
+  const db = await staffClient();
+  const { data, error } = await db
     .from("leads")
     .update({
       stage,
@@ -128,8 +123,8 @@ export async function followUpAction(_: FormState, form: FormData): Promise<Form
   const today = dateKey(new Date(), time_zone);
   const date = move === "tomorrow" ? shiftDate(today, 1) : move === "week" ? shiftDate(today, 7) : null;
   if (!date && move !== "done") return failed("Choose what to do.");
-  const supabase = await staffClient();
-  const { data, error } = await supabase.from("leads").update({ follow_up_on: date }).eq("id", id).select("id");
+  const db = await staffClient();
+  const { data, error } = await db.from("leads").update({ follow_up_on: date }).eq("id", id).select("id");
   if (error) return failed();
   if (!data?.length) return failed(notFound);
   refresh();
@@ -142,8 +137,8 @@ export async function addLeadNoteAction(_: FormState, form: FormData): Promise<F
   if (!isUuid(id)) return failed(notFound);
   const body = field(form, "note", 2000);
   if (!body) return failed("Write a note.");
-  const supabase = await staffClient();
-  const { error } = await supabase.from("lead_events").insert({ lead_id: id, kind: "note", body, actor: staff.userId });
+  const db = await staffClient();
+  const { error } = await db.from("lead_events").insert({ lead_id: id, kind: "note", body, actor: staff.userId });
   if (error) return failed();
   refresh();
   return done("Added.");
@@ -154,8 +149,8 @@ export async function deleteLeadAction(_: FormState, form: FormData): Promise<Fo
   if (!(await staffWithRole("admin"))) return failed("Only owners and admins can delete leads.");
   const id = form.get("lead");
   if (!isUuid(id)) return failed(notFound);
-  const supabase = await staffClient();
-  const { data, error } = await supabase.from("leads").delete().eq("id", id).select("id");
+  const db = await staffClient();
+  const { data, error } = await db.from("leads").delete().eq("id", id).select("id");
   if (error || !data?.length) return failed();
   await addLog("leads", "A lead was deleted.");
   redirect("/leads");
@@ -177,8 +172,8 @@ export async function saveLeadSettingsAction(_: FormState, form: FormData): Prom
   const typedDays = field(form, "follow_up_days", 3);
   const days = typedDays === "" ? null : Number(typedDays);
   if (days !== null && (!Number.isInteger(days) || days < 0 || days > 60)) return failed("Choose 0 to 60 days.");
-  const supabase = await staffClient();
-  const { data, error } = await supabase
+  const db = await staffClient();
+  const { data, error } = await db
     .from("settings")
     .update({
       lead_stage_names: names,
@@ -205,10 +200,10 @@ export async function addLeadLinkAction(_: FormState, form: FormData): Promise<F
   if (!message) return failed("Write the message customers send.");
   const whatsapp = await getConnection("whatsapp");
   if (!whatsapp.details.displayPhone) return failed("Connect WhatsApp first: the link opens a chat with your number.");
-  const supabase = await staffClient();
+  const db = await staffClient();
   // Two links getting the same code is about one in 28 million; try again if it happens.
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { error } = await supabase
+    const { error } = await db
       .from("lead_links")
       .insert({ name, message, code: newLinkCode(), created_by: staff.userId });
     if (!error) {
@@ -227,8 +222,8 @@ export async function toggleLeadLinkAction(_: FormState, form: FormData): Promis
   const id = form.get("link");
   if (!isUuid(id)) return failed("That link wasn't found.");
   const active = form.get("active") === "true";
-  const supabase = await staffClient();
-  const { error } = await supabase.from("lead_links").update({ active }).eq("id", id);
+  const db = await staffClient();
+  const { error } = await db.from("lead_links").update({ active }).eq("id", id);
   if (error) return failed();
   refresh();
   return done(active ? "Turned on." : "Turned off.");
@@ -238,8 +233,8 @@ export async function deleteLeadLinkAction(_: FormState, form: FormData): Promis
   if (!(await staffWithRole("admin"))) return failed(adminsOnly);
   const id = form.get("link");
   if (!isUuid(id)) return failed("That link wasn't found.");
-  const supabase = await staffClient();
-  const { data, error } = await supabase.from("lead_links").delete().eq("id", id).select("name");
+  const db = await staffClient();
+  const { data, error } = await db.from("lead_links").delete().eq("id", id).select("name");
   if (error) return failed();
   if (data?.[0]) await addLog("leads", `Lead link ${data[0].name} was deleted.`);
   refresh();

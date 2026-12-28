@@ -1,8 +1,8 @@
 import "server-only";
 import { seal, unseal } from "@/lib/crypto";
+import { serviceClient } from "@/lib/db/server";
 import { encryptionKey } from "@/lib/env";
 import type { GraphHost } from "@/lib/meta/graph";
-import { serviceClient } from "@/lib/supabase/server";
 
 export type ConnectionKind = "meta_app" | "whatsapp" | "facebook" | "instagram";
 

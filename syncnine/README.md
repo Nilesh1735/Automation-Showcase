@@ -1,6 +1,6 @@
 # SyncNine
 
-WhatsApp, Instagram and Facebook in one place for a business's team. Each client gets its own copy of this app, with its own Supabase project and its own Meta business. Same pattern as TableNine.
+WhatsApp, Instagram and Facebook in one place for a business's team. One copy of this app serves every client. Each client (a workspace) has a database, files and Meta connections of its own, and nothing is shared between them. It runs on Cloudflare alone: Workers for the app, and for each workspace two SQLite Durable Objects, one for its database and one for its photos and files.
 
 - **Leads:** everyone who asked about something, on one board from New to Won or Lost, with follow-up dates, notes, lead links with QR codes, and a CSV download.
 - **WhatsApp:** Live Chat, Direct Message, Bulk Campaigns, Automation Rules, Templates, WhatsApp Flows, API Setup (opt-outs, away message, logs, connection checks).
@@ -9,7 +9,7 @@ WhatsApp, Instagram and Facebook in one place for a business's team. Each client
 - **Cross-post:** one post to Instagram and Facebook, now or scheduled, and the Content Calendar.
 - **Team:** owner, admin and agent roles. Agents work leads, chats and comments; lead settings, setup, templates, campaigns, rules and posting are for admins.
 
-Meta tokens and app secrets are entered in the app, sealed with AES-256-GCM (`SYNCNINE_ENCRYPTION_KEY`) and kept in `connection_secrets`, which only the server's secret key can read. They are never shown again.
+Meta tokens and app secrets are entered in the app, sealed with AES-256-GCM (`SYNCNINE_ENCRYPTION_KEY`) and kept in the workspace's `connection_secrets`, which no signed-in person can read. They are never shown again.
 
 ## Leads
 
@@ -21,7 +21,7 @@ A lead is added when:
 - a customer writes after tapping an ad that opens WhatsApp (the ad's ID, link and headline are kept);
 - someone on the team ticks Lead in a chat, or adds a person by hand.
 
-One person has at most one open lead: asking again updates it, and a new one starts only after the last was won or lost. New leads get a follow-up date and, if set, a person: always the same one, or the team in turn. Someone who already handles the chat keeps the lead. All of this happens in one database function, `capture_lead`, so it stays within Cloudflare's call limit.
+One person has at most one open lead: asking again updates it, and a new one starts only after the last was won or lost. New leads get a follow-up date and, if set, a person: always the same one, or the team in turn. Someone who already handles the chat keeps the lead. All of this happens in one database function, `capture_lead`.
 
 Everyone on the team works leads. Only owners and admins delete them, download them or change Lead settings.
 
@@ -29,7 +29,7 @@ Everyone on the team works leads. Only owners and admins delete them, download t
 
 Instagram, Brand Collabs invites up to 3 accounts to co-author a photo, reel or carousel, shows how they answered, and accepts or declines invites from other accounts. A post can also carry Instagram's "Paid partnership" label. Meta offers this only when Instagram is connected through the Facebook Page (not with Instagram Login), using permissions SyncNine already asks for: `instagram_basic`, `instagram_content_publish` and `pages_read_engagement`. The label also needs branded content turned on for the Instagram account. Meta allows 300 reads of the invites and 50 answers a day.
 
-## What to collect before setup
+## What a client needs from Meta
 
 For the first tests one Meta setup owned by the Studio is enough. Each client later repeats this in its own business.
 
@@ -45,57 +45,48 @@ For the first tests one Meta setup owned by the Studio is enough. Each client la
    - linked to the Facebook Page (connects together with the Page), or
    - through Instagram Login (no Page needed): the **Instagram App ID** and **Instagram App Secret** from the app's Instagram product, with `instagram_business_basic`, `instagram_business_manage_messages`, `instagram_business_manage_comments` and `instagram_business_content_publish`.
    - In the Instagram app, allow access to messages for connected tools (in the account's message settings).
-6. **Supabase project:** the Project URL, the publishable key and the secret key (or invite the Studio to the project).
-7. **Cloudflare:** Workers on the account that hosts `agentninestudio.com`, and the subdomain for this copy. Campaign sends make about 9 requests per recipient; with the default batch of 40 that needs **Workers Paid**. On the free plan set `CAMPAIGN_BATCH_SIZE` to 4.
-8. **Made here, nothing to collect:** `SYNCNINE_ENCRYPTION_KEY`, `CRON_SECRET` (commands in `.env.example`) and the webhook verify token (the setup pages make one).
 
-## Setup
+The webhook verify token is made on the setup pages. Nothing else needs collecting.
 
-1. Create the Supabase project and apply the migrations:
+## A new client
 
-   ```bash
-   npx supabase db push --remote="$SUPABASE_DB_URL"
-   ```
-
-   Or paste `supabase/migrations/*.sql` into the SQL editor, in order.
-2. In Supabase, Authentication (the local equivalents are in `supabase/config.jsonc`):
-   - Keep the Email provider on; staff sign in with email and password.
-   - Turn off "Allow new users to sign up". An account someone makes for themselves reads nothing anyway: every policy needs a row in `staff`.
-   - Set the minimum password length to 10.
-3. Copy `.env.example` to `.env.local` and fill it in.
-4. Create the first owner: `npm run add-staff`. More staff are added on the Team page.
-5. Sign in, then connect, in this order:
+1. Add them in the SyncNine Console (`syncnine-console`) and press "Make their SyncNine". That makes their workspace and a link, for their owner to choose a password. It works once, for two days.
+2. They sign in and connect, in this order:
    - **WhatsApp, API Setup:** App ID and App Secret, then the Phone Number ID, WhatsApp Business Account ID and token. Copy the callback URL and verify token into the Meta app (WhatsApp, Configuration) and subscribe to `messages` and `message_template_status_update`. Press "Subscribe app", then "Run checks".
-   - **Facebook, Connect & Settings:** add the redirect address the page shows (`<SITE_URL>/api/oauth/facebook/callback`) under Facebook Login for Business, Valid OAuth Redirect URIs. Press Connect, choose the Page. Set the Page webhook to the same callback URL and verify token, with `messages`, `messaging_postbacks`, `message_echoes` and `feed`.
+   - **Facebook, Connect & Settings:** add the redirect address the page shows (`<SITE_URL>/api/oauth/facebook/callback`) under Facebook Login for Business, Valid OAuth Redirect URIs. Press Connect, choose the Page. Set the Page webhook to the callback URL and verify token the page shows, with `messages`, `messaging_postbacks`, `message_echoes` and `feed`.
    - **Instagram, Connect & Settings:** connected with the Page already, or use Instagram Login with `<SITE_URL>/api/oauth/instagram/callback` as the redirect, and the Instagram webhook with `messages`, `messaging_postbacks` and `comments`.
+3. They add their team on the Team page.
+
+An email signs in to one workspace only. Every workspace has its own callback URL, so copy it from that client's own page.
 
 ## Deploy on Cloudflare Workers
 
-Built with OpenNext (`@opennextjs/cloudflare`). `worker.ts` adds a cron handler that calls `/api/cron/tick` every minute with `CRON_SECRET`: due campaign messages, due posts, Instagram videos still processing, and an hourly tidy-up with Instagram token renewal.
+Built with OpenNext (`@opennextjs/cloudflare`). `worker.ts` holds the databases, the live links of open screens, the stored files, and a cron handler that runs every workspace's scheduler each minute: due campaign messages, due posts, Instagram videos still processing, and an hourly tidy-up with Instagram token renewal.
 
-- On a copy that is already live, apply new migrations **before** deploying the new code. The new code reads columns the migrations add.
-- `wrangler.jsonc`: the Worker name, the custom domain, `SITE_URL` and `CAMPAIGN_BATCH_SIZE`. Copy it per client.
-- `.env.production`: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, which the build writes into the browser code.
-- Secrets on the Worker (`npx wrangler secret put NAME`): `SUPABASE_SECRET_KEY`, `SYNCNINE_ENCRYPTION_KEY`, `CRON_SECRET`.
-- Build and deploy: `npm run deploy`. It builds, puts the new version live, and checks the sign-in page, the database and the scheduler. If any of them fails for about 4 minutes, it puts the version before back. It never undoes a migration, so migrations only add things the older code can ignore. By hand: `npm run cf:build`, then `npm run cf:deploy`, and `npx wrangler rollback` to go back.
+The first time:
+
+1. **Plan:** it runs on Workers Free, within its limits: 50 calls to Meta and 10 ms of processor time per run, and 5 GB for all databases and files together. When that is full, nothing more is saved, chats included. Use Workers Paid once clients pay, and set `SUBREQUEST_LIMIT` in `wrangler.jsonc` to `10000`.
+2. **Keys:** `npm run set-keys` in `syncnine-console`. It makes what's missing on both Workers and shows none of them.
+3. **Deploy:** `npm run deploy`, here and in `syncnine-console`.
+
+After that, `npm run deploy` is all an update needs. It builds, puts the new version live, and checks the sign-in page, the database and the scheduler. If any of them fails for about 4 minutes, it puts the version before back. By hand: `npm run cf:build`, then `OPEN_NEXT_DEPLOY=true npx wrangler deploy`, and `npx wrangler rollback` to go back.
+
+- **Settings** are in `wrangler.jsonc`: the Worker name, the custom domain, `SITE_URL`, `CONSOLE_URL`, `CAMPAIGN_BATCH_SIZE` and `SUBREQUEST_LIMIT`.
+- **Table changes** go at the end of `migrations` in `src/lib/db/schema.ts`; never change one that has been live. Each database applies what it's missing when it's next opened, whole or not at all. Going back to an older version doesn't undo them, so only add things the older code can ignore.
+- Cloudflare can't go back to a version from before a Durable Object class was added, so the first deploy with these databases can't be undone by `npm run deploy`.
 - Don't deploy from a folder that has `.env.local`: OpenNext copies every `.env` value into the uploaded code.
-- Losing `SYNCNINE_ENCRYPTION_KEY` means connecting WhatsApp, Facebook and Instagram again.
+- Losing `SYNCNINE_ENCRYPTION_KEY` means every client connects WhatsApp, Facebook and Instagram again.
 
-### Copies sold as a subscription
+### Subscriptions
 
-Each client's copy is billed from the SyncNine Console (its own app, `syncnine-console`). On the client's page in the console, make a licence key, then on their copy:
-
-- `wrangler.jsonc` vars: `"CONSOLE_URL": "https://console.automation.agentninestudio.com"`.
-- Secret: `npx wrangler secret put LICENSE_KEY` (paste the key when asked), then deploy.
-
-Every hour the copy asks the console for its status and saves it in the `subscription` table, which only the server can read or change. When payment is due or overdue, owners and admins see a banner with a Pay now link. Once the client is past the grace days, not paid yet, paused or cancelled, sending, campaigns, automation rules, the away message and posting stop, and everyone sees a paused page. Messages coming in are still saved, and campaigns and scheduled posts wait as they are, so everything carries on once it's paid. If the console can't be reached, the last known status stays, so a failed check never pauses anyone. Without `CONSOLE_URL` and `LICENSE_KEY` (the Studio's own copy) none of this runs.
+Every hour each workspace asks the Console for its status, with the licence the Console gave it, and saves it in the `subscription` table, which only the server can read or change. After a payment, a pause or a cancellation the Console has it ask at once. When payment is due or overdue, owners and admins see a banner with a Pay now link. Once the client is past the grace days, not paid yet, paused or cancelled, sending, campaigns, automation rules, the away message and posting stop, and everyone sees a paused page. Messages coming in are still saved, and campaigns and scheduled posts wait as they are, so everything carries on once it's paid. If the Console can't be reached, the last known status stays, so a failed check never pauses anyone.
 
 ## Backups
 
-- **Database:** on Supabase's paid plans it is backed up every day (kept 7 days on Pro). The free plan has no backups, and pauses a project nobody uses. A copy with real customers belongs on a paid plan.
-- **By hand, on any plan:** put `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env.backup`, then `npm run backup`. It saves every row and stored file to a folder named after the project and time in `SyncNine backups` in your user folder, or in another folder you name: `npm run backup -- "D:/Backups"`. It holds customers' details, so it refuses a folder inside the code.
-- **Restoring:** make a new Supabase project, run the migrations, then run the backup's `restore.sql` in the SQL Editor, or with `psql` when it's large. It puts back everything or nothing, and refuses a project that already has data. Then copy the `files` folder into the `media` bucket, use the same `SYNCNINE_ENCRYPTION_KEY`, and add the staff again.
-- Staff sign-ins and who handled what aren't in it, because passwords can't be copied. Rows added while a backup runs may be missed, so run it at a quiet time.
+- **By itself:** Cloudflare keeps 30 days of every database's history. `npm run backup -- --go-back <workspace> "2026-12-27T10:00:00+05:30"` takes one client back to that moment and prints the command that undoes it. Files aren't part of this.
+- **By hand:** `npm run backup` saves every workspace's rows and stored files to a folder named after the site and time in `SyncNine backups` in your user folder, or in another folder you name: `npm run backup -- "D:/Backups"`. It needs `SITE_URL` and `STUDIO_KEY` in `.env.studio`, which `npm run set-keys` writes. A backup holds customers' details, so it refuses a folder inside the code.
+- **Putting one back:** `npm run backup -- --put-back "<backup folder>"`. It only fills databases that are gone, never one that's there. Use the same `SYNCNINE_ENCRYPTION_KEY`. Passwords, saved only as scrambled codes, come back too.
+- Rows added while a backup runs may be missed, so run it at a quiet time.
 
 ## Watching a live copy
 
@@ -112,12 +103,14 @@ Every hour the copy asks the console for its status and saves it in the `subscri
 
 ## Testing
 
-- `npm test`: unit tests (webhook parsing, signatures, reply windows, rules, which messages make a lead, lead links, collab invites, opening hours, CSV, templates, flows, message bodies, encryption) and database tests. The database tests apply the migrations to PGlite (Postgres in WebAssembly, so no Docker) and check the server helpers and every role's access: signed out, signed in without a staff row, agent, admin and owner.
-- `npm run check:queries`: checks every Supabase query in `src/` (tables, columns, embedded tables, written keys, conflict targets) against the database the migrations make. Typecheck can't, because the Supabase client is untyped.
-- `npm run test:e2e`: signed-out checks against the dev server at 1440 and 390 wide: the sign-in page (accessibility, tap sizes, no sideways scrolling at 320, failing closed when the database is down) and that pages, files, exports, the webhook, the scheduler and server actions refuse requests without a session, signature or secret. No Supabase project needed.
+- `npm run dev`: the app on this computer, with settings from `.env.local` and its databases in `.data`.
+- `npm run preview` in `syncnine-console`: this app and the Console together, as they run on Cloudflare, with empty databases and keys of their own.
+- `npm test`: unit tests and database tests. The database tests run the real tables and functions in Node's own SQLite and check every role's access: signed out, agent, admin and owner.
+- `npm run check:queries`: checks every query in `src/` (tables, columns, embedded tables, written keys, conflict targets) against the tables. Typecheck can't, because the database client is untyped.
+- `npm run cf:build`, then `npm run test:e2e`: the built app in Cloudflare's runtime on this computer, in a real browser, with a stand-in for Meta (`e2e/meta.mjs`), so nothing leaves the computer. It goes through a new client's first day, chats, leads, campaigns, rules, templates, forms, posts, collabs, comments, the team, and every page's accessibility and width.
 - `npm run lint`, `npm run typecheck`, `npm run build`.
 
-Signed-in pages and Meta calls need a real Supabase project and Meta app. On a staging copy:
+The stand-in can't show how Meta itself behaves. With a real Meta app, in a workspace of the Studio's own:
 
 1. Message the WhatsApp number from a phone; it shows in Live Chat; reply.
 2. Create a template, sync it once approved, send it from Direct Message, then run a campaign to 2 numbers.
@@ -143,9 +136,7 @@ Signed-in pages and Meta calls need a real Supabase project and Meta app. On a s
 
 ## Scripts
 
-- `npm run dev`, `npm run build`, `npm run cf:build`, `npm run cf:deploy`
+- `npm run dev`, `npm run build`, `npm run cf:build`, `npm run deploy`, `npm run backup`
 - `npm run typecheck`, `npm test`, `npm run check:queries`, `npm run test:e2e`, `npm run lint`
-- `npm run add-staff`: add a staff account from the command line.
-- `npm run deploy`, `npm run backup`: see above.
 
 On Windows PCs where Smart App Control blocks unsigned programs, `npm run lint` can't start Biome's binary; run the same Biome version's WebAssembly build instead. `vite` is pinned (package.json, `overrides`) to a version whose native module Smart App Control allows, so `npm test` runs there.

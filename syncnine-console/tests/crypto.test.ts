@@ -15,7 +15,9 @@ describe("seal and unseal", () => {
     const sealed = await seal({ token: "EAAG-test" }, key, "whatsapp");
     expect(await unseal(sealed, otherKey, "whatsapp")).toBeNull();
     expect(await unseal(sealed, key, "facebook")).toBeNull();
-    expect(await unseal(`${sealed.slice(0, -2)}AA`, key, "whatsapp")).toBeNull();
+    const at = sealed.lastIndexOf(".") + 1;
+    const changed = `${sealed.slice(0, at)}${sealed[at] === "A" ? "B" : "A"}${sealed.slice(at + 1)}`;
+    expect(await unseal(changed, key, "whatsapp")).toBeNull();
     expect(await unseal("plain text", key, "whatsapp")).toBeNull();
   });
   it("refuses a key that isn't 32 bytes", async () => {

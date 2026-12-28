@@ -8,6 +8,7 @@ import { Empty, MoreLink, Notice, Pill, param, ViewHead, when } from "@/componen
 import { listSteps, mustAnswer } from "@/lib/answers";
 import { atNames, collabNeedsPage, inviteAnswers } from "@/lib/collabs";
 import { instagramAccount } from "@/lib/connections";
+import { staffClient } from "@/lib/db/server";
 import { utcToZonedInput } from "@/lib/domain";
 import { httpsLink } from "@/lib/links";
 import { explainGraphError } from "@/lib/meta/graph";
@@ -15,7 +16,6 @@ import { collabInvites, collabPosts, mediaCollaborators } from "@/lib/meta/socia
 import { collabPostColumns } from "@/lib/posts-query";
 import { getSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Brand collabs" };
 
@@ -29,9 +29,9 @@ type CollabRow = PostListRow & { meta_id: string | null };
 export default async function Page(props: PageProps<"/instagram/collabs">) {
   await requireAdmin();
   const steps = listSteps(param((await props.searchParams).more), 10);
-  const [settings, account, supabase] = await Promise.all([getSettings(), instagramAccount(), staffClient()]);
+  const [settings, account, db] = await Promise.all([getSettings(), instagramAccount(), staffClient()]);
   const ready = account?.login === "facebook" ? account : null;
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("posts")
     .select(collabPostColumns)
     .neq("collaborators", "{}")

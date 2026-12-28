@@ -23,7 +23,7 @@ export function GET() {
   const lines = [
     `# ${siteName}`,
     "",
-    `> ${sectionsPhrase()} built by ${studioName}, from the team behind AgentNine. Each one can be opened and tried live.`,
+    `> ${sectionsPhrase()} built by ${studioName}. Each one can be opened and tried live.`,
     "",
     studioLocationLine,
     "",

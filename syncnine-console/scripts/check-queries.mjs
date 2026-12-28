@@ -1,44 +1,35 @@
-// Checks every Supabase query in src/ against the database the migrations make: table names, selected, embedded and
-// filtered columns, the keys written by insert, update and upsert, and upsert conflict targets. Typecheck can't see
-// these, because the Supabase client here is untyped. Run with `npm run check:queries`.
-import { readdirSync, readFileSync } from "node:fs";
+// Checks every database query in src/ against the app's schema (src/lib/db/schema.ts): table names, selected, embedded
+// and filtered columns, the keys written by insert, update and upsert, upsert conflict targets, and function names.
+// Typecheck can't see these, because the database client is untyped. Run with `npm run check:queries`.
+import { existsSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { join } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
-import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const repo = process.cwd();
-const db = await PGlite.create({ extensions: { pgcrypto } });
-await db.exec(`
-create role anon; create role authenticated; create role service_role;
-create schema auth; create table auth.users (id uuid primary key);
-create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
-create schema storage;
-create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-create schema extensions; create publication supabase_realtime;
-`);
-const migrations = join(repo, "supabase", "migrations");
-for (const file of readdirSync(migrations)
-  .filter((name) => name.endsWith(".sql"))
-  .sort()) {
-  await db.exec(readFileSync(join(migrations, file), "utf8"));
-}
-const tables = {};
-const columns = await db.query(
-  "select table_name, column_name from information_schema.columns where table_schema = 'public' order by table_name, ordinal_position"
+const source = pathToFileURL(join(repo, "src/")).href;
+// Lets this script load the app's own TypeScript files, with their "@/" addresses.
+registerHooks({
+  resolve: (name, context, next) => next(name.startsWith("@/") ? `${source}${name.slice(2)}.ts` : name, context),
+  load(url, context, next) {
+    if (!url.startsWith(source) || !url.endsWith(".ts")) return next(url, context);
+    const { outputText } = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+    });
+    return { format: "module", source: outputText, shortCircuit: true };
+  }
+});
+const load = (name) => import(`${source}lib/db/${name}.ts`);
+
+const { schema } = await load("schema");
+const tables = Object.fromEntries(
+  Object.entries(schema.tables).map(([name, table]) => [name, Object.keys(table.columns)])
 );
-for (const row of columns.rows) {
-  tables[row.table_name] ??= [];
-  tables[row.table_name].push(row.column_name);
+const functions = new Set(Object.keys(schema.functions));
+if (existsSync(join(repo, "src/lib/db/directory.ts"))) {
+  for (const name of Object.keys((await load("directory")).directorySchema.functions)) functions.add(name);
 }
-const fks = (
-  await db.query(`select tc.table_name as from_table, ccu.table_name as to_table, kcu.column_name
-    from information_schema.table_constraints tc
-    join information_schema.key_column_usage kcu on kcu.constraint_name = tc.constraint_name
-    join information_schema.constraint_column_usage ccu on ccu.constraint_name = tc.constraint_name
-    where tc.constraint_type = 'FOREIGN KEY' and tc.table_schema = 'public'`)
-).rows;
-await db.close();
 
 const config = ts.parseJsonConfigFileContent(
   ts.readConfigFile(join(repo, "tsconfig.json"), ts.sys.readFile).config,
@@ -69,7 +60,7 @@ const templateText = (node) => {
   }
   if (literal(node) !== null) return literal(node);
   if (ts.isTemplateExpression(node))
-    // Spans that are string consts (a shared column list) are followed; anything else stands in as X.
+    // Parts that are string consts (a shared column list) are followed; anything else stands in as X.
     return (
       node.head.text +
       node.templateSpans.map((span) => `${templateText(span.expression) ?? "X"}${span.literal.text}`).join("")
@@ -80,8 +71,7 @@ const templateText = (node) => {
 function related(table, name) {
   // name is a table name (embedding by foreign key) or a foreign key column.
   if (tables[name]) return name;
-  const viaColumn = fks.find((fk) => fk.from_table === table && fk.column_name === name);
-  return viaColumn?.to_table ?? null;
+  return schema.relations.find((relation) => relation.from === table && relation.column === name)?.to ?? null;
 }
 
 function splitTop(text) {
@@ -140,7 +130,7 @@ function checkColumn(node, table, embeds, column, what) {
 }
 
 function checkLogic(node, table, embeds, text) {
-  for (const match of text.matchAll(/([a-z_.]+)\.(eq|neq|lt|lte|gt|gte|is|in|not|like|ilike|cs|cd|ov)\./g)) {
+  for (const match of text.matchAll(/([a-z_.]+)\.(eq|neq|lt|lte|gt|gte|is|in|not|like|ilike)\./g)) {
     const column = match[1].replace(/\.not$/, "");
     if (["and", "or", "not"].includes(column)) continue;
     checkColumn(node, table, embeds, column, "or()");
@@ -153,37 +143,25 @@ function keysOf(node) {
   return element ? element.getProperties().map((symbol) => symbol.getName()) : [];
 }
 
-const filterMethods = new Set([
-  "eq",
-  "neq",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "like",
-  "ilike",
-  "is",
-  "in",
-  "contains",
-  "containedBy",
-  "overlaps",
-  "not",
-  "filter",
-  "order",
-  "textSearch",
-  "match"
-]);
+const filterMethods = new Set(["eq", "neq", "gt", "gte", "lt", "lte", "like", "ilike", "is", "in", "not", "order"]);
 
 function visit(node) {
   if (
     ts.isCallExpression(node) &&
     ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.name.text === "rpc"
+  ) {
+    const name = literal(node.arguments[0]);
+    if (name === null) report(node, "rpc() name isn't a plain string");
+    else if (!functions.has(name)) report(node, `no function "${name}"`);
+  }
+  if (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
     node.expression.name.text === "from"
   ) {
-    const owner = node.expression.expression;
-    const isStorage = ts.isPropertyAccessExpression(owner) && owner.name.text === "storage";
     const table = literal(node.arguments[0]);
-    if (!isStorage && table !== null) {
+    if (table !== null) {
       chains += 1;
       if (!tables[table]) report(node, `no table "${table}"`);
       else {
@@ -238,4 +216,4 @@ if (problems.length) {
   process.stderr.write(`${problems.join("\n")}\n`);
   process.exitCode = 1;
 }
-process.stdout.write(`${chains} database queries checked against the migrations, ${problems.length} problems\n`);
+process.stdout.write(`${chains} database queries checked against the schema, ${problems.length} problems\n`);

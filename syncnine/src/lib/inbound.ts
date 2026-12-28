@@ -1,6 +1,7 @@
 import "server-only";
 import { CallBudgetSpent, callsLeft } from "@/lib/call-budget";
 import { facebookAccount, getConnection, instagramAccount, metaApp, whatsappAccount } from "@/lib/connections";
+import { serviceClient } from "@/lib/db/server";
 import {
   autoReplyLimits,
   autoReplyRoom,
@@ -35,7 +36,6 @@ import {
 } from "@/lib/outbound";
 import { heldLimitText, isKeptType, maxHeldBytes, storeMedia } from "@/lib/storage";
 import { sendingPaused } from "@/lib/subscription";
-import { serviceClient } from "@/lib/supabase/server";
 import { templateShape } from "@/lib/templates";
 
 type Event<T extends InboundEvent["type"]> = Extract<InboundEvent, { type: T }>;

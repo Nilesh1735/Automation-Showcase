@@ -1,75 +1,44 @@
 import "server-only";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { supabasePublishableKey, supabaseSecretKey, supabaseUrl } from "@/lib/env";
+import { serviceClient } from "@/lib/db/server";
 import { networkChecks, takeHits, type VisitorPass, visitorIp } from "@/lib/limiter";
-import { readStaffSession, signingKeysFor } from "@/lib/staff-session";
-import { serviceClient, staffClient } from "@/lib/supabase/server";
+import { currentSession } from "@/lib/sign-in";
+import { signingKey } from "@/lib/signing";
 
 export type StaffRole = "owner" | "admin";
 export type StaffMember = { userId: string; name: string; role: StaffRole; email: string };
 
 /**
- * The session's claims, checked locally against the project's signing keys, or null. Never calls Supabase Auth: only
- * the proxy refreshes sessions (within its limit).
- */
-export async function verifiedStaffClaims(supabase: Awaited<ReturnType<typeof staffClient>>) {
-  const session = readStaffSession((await cookies()).getAll(), supabaseUrl());
-  if (session.state !== "fresh") return null;
-  const jwks = await signingKeysFor(session.kid, supabaseUrl(), supabasePublishableKey());
-  if (!jwks) return null;
-  try {
-    const { data } = await supabase.auth.getClaims(undefined, { jwks });
-    return data?.claims ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The signed-in staff member, checked against the staff table. Anyone else goes to the sign-in page. Every page and
- * action starts here; the database's policies check again on each query made as the staff member.
+ * The signed-in staff member. Anyone else goes to the sign-in page. Every page and action starts here; the database
+ * checks again on each query made as the staff member.
  */
 export const requireStaff = cache(async (): Promise<StaffMember> => {
-  const supabase = await staffClient();
-  const claims = await verifiedStaffClaims(supabase);
-  const userId = claims?.sub;
-  if (!userId) redirect("/login");
-  const { data: staff, error } = await supabase
-    .from("staff")
-    .select("user_id, name, role")
-    .eq("user_id", userId)
-    .maybeSingle();
-  // A database that doesn't answer isn't "not on the team": the error page offers another try.
-  if (error) throw new Error(`The staff table couldn't be read (${error.message}).`);
-  if (!staff) redirect("/login?reason=not-staff");
-  return { userId, name: staff.name, role: staff.role as StaffRole, email: String(claims?.email ?? "") };
+  const session = await currentSession();
+  if (!session) redirect("/login");
+  const { data, error } = await serviceClient().rpc("who_is", { session: session.id });
+  // A database that doesn't answer isn't "signed out": the error page offers another try.
+  if (error && error.code !== "no-database") throw new Error(`The team couldn't be read (${error.message}).`);
+  if (!data) redirect("/login");
+  return { userId: data.user_id, name: data.name, role: data.role, email: data.email };
 });
-
-/** Everyone on the console's team is a Studio admin; owners also change the plan, prices and UPI details. */
-export async function requireOwner() {
-  const staff = await requireStaff();
-  if (staff.role !== "owner") redirect("/?reason=owner-only");
-  return staff;
-}
 
 /** For server actions: the staff member if their role is allowed, otherwise null (the action answers with an error). */
 export async function staffWithRole(minimum: StaffRole): Promise<StaffMember | null> {
   const staff = await requireStaff();
-  if (minimum === "owner" && staff.role !== "owner") return null;
-  return staff;
+  return minimum === "owner" && staff.role !== "owner" ? null : staff;
 }
-/** The request's IP, as Cloudflare reports it. */
+
+/** This request's IP, as Cloudflare reports it. */
 export async function requestIp() {
   const list = await headers();
   return visitorIp((name) => list.get(name));
 }
 
-/** One sign-in try for this network, counted in the database. */
-export async function takeSignInHit(): Promise<VisitorPass> {
+/** One try for this network, counted in the database: signing in, or "I've paid" on a pay page. */
+export async function takeHit(kind: "sign_in" | "pay"): Promise<VisitorPass> {
   const ip = await requestIp();
   if (!ip) return { ok: false, scope: "busy", retryAfterSeconds: 60 };
-  const secret = supabaseSecretKey();
-  return takeHits(serviceClient(), "sign_in", await networkChecks(secret, "sign_in", ip));
+  return takeHits(serviceClient(), kind, await networkChecks(await signingKey("network"), kind, ip));
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import type { PostListRow } from "@/components/PostList";
 import { mustAnswer } from "@/lib/answers";
-import { staffClient } from "@/lib/supabase/server";
+import { staffClient } from "@/lib/db/server";
 
 export const postColumns =
   "id, channel, kind, caption, status, publish_at, published_at, repeat_weekly, permalink, error, media, collaborators, paid_partnership";
@@ -12,8 +12,8 @@ export const collabPostColumns =
 
 /** Posts in one state, newest first. */
 export async function postsWith(statuses: string[], channel?: "instagram" | "facebook", limit = 30) {
-  const supabase = await staffClient();
-  let query = supabase
+  const db = await staffClient();
+  let query = db
     .from("posts")
     .select(postColumns)
     .in("status", statuses)

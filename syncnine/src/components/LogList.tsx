@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { Empty, MoreLink, Pill, when } from "@/components/ui";
 import { listSteps, mustAnswer } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import type { Channel } from "@/lib/domain";
 import { getSettings } from "@/lib/settings";
-import { staffClient } from "@/lib/supabase/server";
 
 const areaNames: Record<string, string> = {
   campaign: "Campaigns",
@@ -33,8 +33,8 @@ export async function LogList({
   more?: string;
 }) {
   const steps = listSteps(more, 10);
-  const [settings, supabase] = await Promise.all([getSettings(), staffClient()]);
-  let query = supabase
+  const [settings, db] = await Promise.all([getSettings(), staffClient()]);
+  let query = db
     .from("logs")
     .select("id, area, level, body, created_at")
     .order("id", { ascending: false })

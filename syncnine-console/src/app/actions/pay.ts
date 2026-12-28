@@ -2,12 +2,10 @@
 
 import { refresh } from "next/cache";
 import { isUtr } from "@/lib/billing";
-import { supabaseSecretKey } from "@/lib/env";
+import { serviceClient } from "@/lib/db/server";
 import { done, type FormState, failed, field, isUuid } from "@/lib/forms";
-import { networkChecks, takeHits } from "@/lib/limiter";
 import { logProblem } from "@/lib/problem";
-import { requestIp } from "@/lib/staff";
-import { serviceClient } from "@/lib/supabase/server";
+import { takeHit } from "@/lib/staff";
 
 /**
  * "I've paid" on a client's pay page. Anyone with the link can call it, so the invoice's own key is checked in the
@@ -20,10 +18,7 @@ export async function claimPaidAction(_state: FormState, form: FormData): Promis
   const utr = field(form, "utr", 30).replace(/[\s-]/g, "");
   if (!isUuid(id) || !/^[0-9a-f]{64}$/.test(key)) return failed("This payment link isn't valid.");
   if (!isUtr(utr)) return failed("Enter the 12-digit UPI reference from your UPI app's payment details.");
-  const ip = await requestIp();
-  if (!ip) return failed("Please try again in a minute.");
-  const service = serviceClient();
-  const pass = await takeHits(service, "pay", await networkChecks(supabaseSecretKey(), "pay", ip));
+  const pass = await takeHit("pay");
   if (!pass.ok) {
     return failed(
       pass.scope === "busy"
@@ -31,7 +26,7 @@ export async function claimPaidAction(_state: FormState, form: FormData): Promis
         : "Too many tries from this network. Please try again later."
     );
   }
-  const { data, error } = await service.rpc("claim_invoice_paid", { p_invoice: id, p_key: key, p_utr: utr });
+  const { data, error } = await serviceClient().rpc("claim_invoice_paid", { invoice: id, key, utr });
   if (error) {
     logProblem("a payment claim failed", { code: error.code });
     return failed("That didn't go through. Please try again.");

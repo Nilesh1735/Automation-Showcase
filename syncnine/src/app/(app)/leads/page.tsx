@@ -6,6 +6,7 @@ import { LiveRefresh } from "@/components/LiveRefresh";
 import { FollowUpPill, LeadCard } from "@/components/leads/LeadCard";
 import { Empty, MoreLink, Pill, param, Stats, ViewHead, when } from "@/components/ui";
 import { listSteps } from "@/lib/answers";
+import { staffClient } from "@/lib/db/server";
 import { channelNames, dateKey, safeSearch, zonedTimeToUtc } from "@/lib/domain";
 import { isUuid } from "@/lib/forms";
 import { getLeadSettings } from "@/lib/lead-settings";
@@ -24,7 +25,6 @@ import {
 import { chatHref, type LeadRow, leadColumns } from "@/lib/leads-query";
 import { getSettings } from "@/lib/settings";
 import { isAdminRole, requireStaff } from "@/lib/staff";
-import { staffClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Leads" };
 
@@ -33,7 +33,7 @@ const boardClosed = 100;
 const listStep = 200;
 
 export default async function Page(props: PageProps<"/leads">) {
-  const [staff, settings, leadSettings, supabase, query] = await Promise.all([
+  const [staff, settings, leadSettings, db, query] = await Promise.all([
     requireStaff(),
     getSettings(),
     getLeadSettings(),
@@ -55,7 +55,7 @@ export default async function Page(props: PageProps<"/leads">) {
   const listMost = steps * listStep;
 
   const leads = () => {
-    let request = supabase.from("leads").select(leadColumns).order("created_at", { ascending: false });
+    let request = db.from("leads").select(leadColumns).order("created_at", { ascending: false });
     if (source) request = request.eq("source", source);
     if (person === "nobody") request = request.is("assignee", null);
     else if (person) request = request.eq("assignee", person);
@@ -66,7 +66,7 @@ export default async function Page(props: PageProps<"/leads">) {
     }
     return request;
   };
-  const count = () => supabase.from("leads").select("id", { count: "exact", head: true });
+  const count = () => db.from("leads").select("id", { count: "exact", head: true });
   const none = Promise.resolve({ data: [] as unknown[], error: null });
   const listRequest = stage ? leads().eq("stage", stage) : leads();
   const [opened, closed, listed, { data: team }, newThisWeek, due, won] = await Promise.all([
@@ -83,7 +83,7 @@ export default async function Page(props: PageProps<"/leads">) {
           .gte("closed_at", startOf(shiftDate(today, -30)))
           .limit(boardClosed),
     list ? listRequest.limit(listMost) : none,
-    supabase.from("staff").select("user_id, name").order("name"),
+    db.from("staff").select("user_id, name").order("name"),
     count().gte("created_at", startOf(weekStart(today))),
     count().lte("follow_up_on", today),
     count()

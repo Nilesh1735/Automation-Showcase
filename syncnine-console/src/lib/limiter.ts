@@ -2,13 +2,12 @@ import { hmacSha256Hex } from "@/lib/crypto";
 import { logProblem } from "@/lib/problem";
 
 /**
- * Per-network limits for staff sign-in and session refreshes, counted exactly in the database by visitor_take
- * (supabase/migrations). Both use Supabase Auth, which sees every call from the Worker's one address, so its limits
- * are shared by all staff; these keep one network from using them up. Taken from TableNine (src/lib/limiter.ts).
+ * Per-network limits on sign-in tries and "I've paid", counted exactly in the database by visitor_take
+ * (src/lib/db/limits.ts).
  */
 
 export type Window = { perMinute: number; perHour: number };
-export type HitKind = "sign_in" | "refresh" | "pay";
+export type HitKind = "sign_in" | "pay";
 /** network: an IPv4 address or an IPv6 /64 (and its /48); busy: the limiter couldn't answer. */
 export type LimitScope = "network" | "busy";
 export type Check = { scope: "network"; visitor: string; limit: Window };
@@ -19,8 +18,6 @@ export type VisitorPass =
 
 export const visitorLimits: Record<HitKind, { network: Window; wide: Window }> = {
   sign_in: { network: { perMinute: 5, perHour: 20 }, wide: { perMinute: 15, perHour: 60 } },
-  // Only sessions this project signed can be renewed (proxy.ts checks the signature first), so this can be roomy.
-  refresh: { network: { perMinute: 30, perHour: 300 }, wide: { perMinute: 90, perHour: 900 } },
   // "I've paid" on a client's pay page.
   pay: { network: { perMinute: 5, perHour: 20 }, wide: { perMinute: 15, perHour: 60 } }
 };
@@ -142,8 +139,7 @@ function readTake(data: unknown, client: RpcClient): VisitorPass | null {
 
 /**
  * Takes one hit of `kind` if every check is within its limits. A refused request records nothing, so a lockout ends
- * on its own. Both kinds use Supabase Auth's shared limits, so when the database doesn't answer within 3 seconds the
- * request is refused.
+ * on its own. When the database doesn't answer within 3 seconds the request is refused.
  */
 /**
  * A first count in this instance's memory, per network and minute, in front of the database. A network sending more

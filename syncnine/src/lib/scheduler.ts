@@ -2,6 +2,7 @@ import "server-only";
 import { callsLeft } from "@/lib/call-budget";
 import { maxTries, nextHold, noHold } from "@/lib/campaign-hold";
 import { renewInstagramToken } from "@/lib/connect";
+import { serviceClient } from "@/lib/db/server";
 import { campaignBatchSize } from "@/lib/env";
 import { addLog } from "@/lib/logs";
 import { type SendResult, sendWhatsAppTemplate, type TemplateRow } from "@/lib/outbound";
@@ -9,7 +10,6 @@ import { logProblem } from "@/lib/problem";
 import { type PostRow, publishColumns, publishPost } from "@/lib/publishing";
 import { signedMediaUrl } from "@/lib/storage";
 import { checkLicence, sendingPaused } from "@/lib/subscription";
-import { serviceClient } from "@/lib/supabase/server";
 import { templateShape } from "@/lib/templates";
 
 type CampaignRow = {
@@ -223,7 +223,7 @@ export async function tidyUp(now = new Date()) {
 }
 
 export async function runScheduler(now = new Date()) {
-  // The health check (/api/health) reads this to tell when the scheduler has stopped.
+  // Shown under API setup. The health check looks at the directory's own note instead (worker.ts).
   await serviceClient().from("settings").update({ last_tick_at: now.toISOString() }).eq("id", true);
   try {
     await checkLicence(now);

@@ -1,6 +1,6 @@
 # AgentNine Studio Automation Showcase
 
-The Automation Showcase of AgentNine Studio (agentninestudio.com): AI assistants, CRM and lead follow-up, and workflow automation the Studio has built, each one ready to try live. It matches the Studio's "AI, CRM and workflow automation" service and is planned for `automation.agentninestudio.com`. From the team behind AgentNine; AgentNine itself (agentnine.pro) is a separate product.
+The Automation Showcase of AgentNine Studio (agentninestudio.com): AI assistants, CRM and lead follow-up, and workflow automation the Studio has built, each one ready to try live. It matches the Studio's "AI, CRM and workflow automation" service and is planned for `automation.agentninestudio.com`. AgentNine itself (agentnine.pro) is a separate product.
 
 It is the second showcase. The first, the Websites Showcase, lives in `Nilesh1735/ECOM` (`apps/web`); this one copies its design, components and structure, and is hosted on Cloudflare Pages as a static site with a few Pages Functions.
 
@@ -120,9 +120,9 @@ The folder is a squashed copy of the standalone TableNine repo. Update it with `
 
 ### SyncNine (`syncnine/`) and SyncNine Console (`syncnine-console/`)
 
-SyncNine, the Instagram, Facebook and WhatsApp inbox with leads and brand collabs, and SyncNine Console, its subscriptions and UPI billing panel, are two more separate Next.js apps, each with its own packages, Supabase project and Cloudflare Worker. The showcase's typecheck and lint skip both folders. SyncNine runs as the Worker `syncnine` at `syncnine.automation.agentninestudio.com`; the console as `syncnine-console` at `console.automation.agentninestudio.com`. Setup, settings and secrets are in [syncnine/README.md](syncnine/README.md) and [syncnine-console/README.md](syncnine-console/README.md).
+SyncNine, the Instagram, Facebook and WhatsApp inbox with leads and brand collabs, and SyncNine Console, its subscriptions and UPI billing panel, are two more separate Next.js apps, each with its own packages and Cloudflare Worker. Their data is on Cloudflare too: a database and a file store per client. The showcase's typecheck and lint skip both folders. SyncNine runs as the Worker `syncnine` at `syncnine.automation.agentninestudio.com`; the console as `syncnine-console` at `console.automation.agentninestudio.com`. Setup, settings and secrets are in [syncnine/README.md](syncnine/README.md) and [syncnine-console/README.md](syncnine-console/README.md).
 
-No Cloudflare build is connected to these folders, so merging here does not redeploy them. Both are deployed with wrangler from their standalone folders.
+No Cloudflare build is connected to these folders, so merging here does not redeploy them. Both are deployed with `npm run deploy` in their folders.
 
 Each folder is a squashed copy of its standalone repo. Update with `git subtree pull --prefix=syncnine <syncnine repo> main --squash` (and the same with `--prefix=syncnine-console`).
 

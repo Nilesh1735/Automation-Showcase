@@ -1,6 +1,7 @@
 import "server-only";
 import { facebookAccount, instagramAccount, whatsappAccount } from "@/lib/connections";
 import { randomToken } from "@/lib/crypto";
+import { serviceClient } from "@/lib/db/server";
 import { type Channel, replyWindow } from "@/lib/domain";
 import { flowFirstScreen } from "@/lib/flows";
 import { explainGraphError, type SendTrouble, sendTrouble } from "@/lib/meta/graph";
@@ -16,7 +17,6 @@ import {
 } from "@/lib/meta/whatsapp";
 import { logProblem } from "@/lib/problem";
 import { heldLimitText, readMedia } from "@/lib/storage";
-import { serviceClient } from "@/lib/supabase/server";
 import { fillTemplateText, type TemplateComponent, templateShape } from "@/lib/templates";
 
 export type SendResult =

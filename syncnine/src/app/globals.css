@@ -211,6 +211,7 @@ a.anc-live-media:hover { transform: translateY(-3px); border-color: var(--a9-lin
 .anc-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--a9-ink); }
 .anc-inline-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); align-items: center; gap: 8px 16px; }
 .anc-fields .anc-inline-field label { font-weight: 500; }
+.anc-inline-field:has(> button) { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .anc-field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
 .anc-field-row > div { display: grid; align-content: start; gap: 6px; }
 .anc-form-actions { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

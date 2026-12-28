@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answered } from "@/lib/answered";
 import { allRows, listSteps, mustAnswer } from "@/lib/answers";
-import { timedFetch } from "@/lib/supabase/fetch";
+import { answerMs, databaseClient } from "@/lib/db/client";
 import { isPublicPath } from "@/proxy";
 import { checkLive, liveVersion } from "../scripts/deploy.mjs";
-import { memoryDatabase } from "./support/tables";
 
-const { state } = vi.hoisted(() => ({ state: {} as { from?: unknown } }));
-vi.mock("@/lib/supabase/server", () => ({ serviceClient: () => state.from }));
+const directory = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock("@/lib/db/server", () => ({ directoryClient: () => directory }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -20,7 +19,7 @@ describe("lists", () => {
     expect(() => mustAnswer({ error: null }, { error: { message: "timed out" } })).toThrow("timed out");
   });
 
-  it("reads a long list past Supabase's 1,000 rows, and gives nothing rather than part of it", async () => {
+  it("reads a long list past 1,000 rows, and gives nothing rather than part of it", async () => {
     const rows = Array.from({ length: 2300 }, (_, index) => index);
     const read = async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null });
     expect(await allRows(read, 10)).toEqual(rows);
@@ -36,36 +35,28 @@ describe("lists", () => {
 });
 
 describe("time limits", () => {
-  const never = () =>
-    vi.fn(
-      (_: unknown, init?: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
-        })
-    );
+  const stuck = databaseClient({ run: () => new Promise(() => undefined), call: () => new Promise(() => undefined) });
 
-  it("gives up on a stuck database, as an error supabase-js doesn't try again", async () => {
-    vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(new DOMException("late", "TimeoutError")));
-    vi.stubGlobal("fetch", async (_: unknown, init?: RequestInit) => {
-      init?.signal?.throwIfAborted();
-      return new Response("[]");
-    });
-    await expect(timedFetch("https://x.supabase.co/rest/v1/leads")).rejects.toMatchObject({ name: "AbortError" });
-    vi.restoreAllMocks();
+  it("gives up on a stuck database after ten seconds, or sooner when asked", async () => {
+    vi.useFakeTimers();
+    const asked = stuck
+      .from("leads")
+      .select("name")
+      .then((answer) => answer);
+    const sooner = stuck.rpc("last_run", {}, 3000);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await sooner).error?.message).toMatch(/in time/);
+    await vi.advanceTimersByTimeAsync(answerMs - 3000);
+    expect(await asked).toMatchObject({ data: null, error: { message: expect.stringMatching(/in time/) } });
   });
 
-  it("allows files longer than queries, and keeps the caller's own limit", async () => {
-    const timeout = vi.spyOn(AbortSignal, "timeout");
-    vi.stubGlobal("fetch", async () => new Response("[]"));
-    await timedFetch("https://x.supabase.co/rest/v1/leads");
-    await timedFetch(new URL("https://x.supabase.co/storage/v1/object/media/a.jpg"));
-    expect(timeout.mock.calls.map(([limit]) => limit)).toEqual([10_000, 60_000]);
-    timeout.mockRestore();
-    vi.stubGlobal("fetch", never());
-    const caller = new AbortController();
-    const asked = timedFetch("https://x.supabase.co/rest/v1/leads", { signal: caller.signal });
-    caller.abort(new Error("the page closed"));
-    await expect(asked).rejects.toThrow("the page closed");
+  it("turns a dropped connection into an error, never into an empty list", async () => {
+    const lost = async () => {
+      throw new Error("Network connection lost.");
+    };
+    const { data, error } = await databaseClient({ run: lost, call: lost }).from("leads").select("name");
+    expect(data).toBeNull();
+    expect(error?.message).toBe("Network connection lost.");
   });
 });
 
@@ -86,27 +77,24 @@ describe("a form's answer", () => {
 
 describe("the health check", () => {
   beforeEach(() => vi.resetModules());
-  const ask = async (settings: Record<string, unknown>[] | null) => {
-    const memory = memoryDatabase();
-    if (settings) memory.state.tables.settings = settings;
-    else memory.state.down.add("settings");
-    state.from = memory.client;
+  const ask = async (data: string | null, error: { message: string } | null = null) => {
+    directory.rpc.mockResolvedValueOnce({ data, error });
     const { GET } = await import("@/app/api/health/route");
     const answer = await GET();
     return [answer.status, await answer.json()];
   };
 
   it("is well while the database answers and the scheduler runs", async () => {
-    expect(await ask([{ id: true, last_tick_at: new Date().toISOString() }])).toEqual([200, { ok: true }]);
+    expect(await ask(new Date().toISOString())).toEqual([200, { ok: true }]);
   });
 
   it("says when the scheduler has stopped or never ran, or the database is down", async () => {
     const old = new Date(Date.now() - 6 * 60_000).toISOString();
-    expect(await ask([{ id: true, last_tick_at: old }])).toEqual([503, { ok: false, problem: "scheduler" }]);
+    expect(await ask(old)).toEqual([503, { ok: false, problem: "scheduler" }]);
     vi.resetModules();
-    expect(await ask([{ id: true, last_tick_at: null }])).toEqual([503, { ok: false, problem: "scheduler" }]);
+    expect(await ask(null)).toEqual([503, { ok: false, problem: "scheduler" }]);
     vi.resetModules();
-    expect(await ask(null)).toEqual([503, { ok: false, problem: "database" }]);
+    expect(await ask(null, { message: "timed out" })).toEqual([503, { ok: false, problem: "database" }]);
   });
 });
 
@@ -114,6 +102,13 @@ describe("who may ask", () => {
   it("opens the health check to everyone, and nothing beside it", () => {
     expect(isPublicPath("/api/health")).toBe(true);
     for (const path of ["/api/health/", "/api/healthy", "/api", "/leads"]) expect(isPublicPath(path), path).toBe(false);
+  });
+
+  it("opens Meta's addresses and files, whose handlers check signatures, and no page of the app", () => {
+    for (const path of ["/api/webhooks/meta/bcdfghjkmn", "/api/files/x/uploads/a.jpg", "/password"])
+      expect(isPublicPath(path), path).toBe(true);
+    for (const path of ["/api/webhooks/meta/", "/api/webhooks/meta/a/b", "/api/media", "/api/live", "/team", "/"])
+      expect(isPublicPath(path), path).toBe(false);
   });
 });
 
@@ -133,16 +128,5 @@ describe("a deploy", () => {
     expect(await checkLive("https://x.test", { fetcher, tries: 5, gapMs: 0 })).toBe("");
     const down = async () => new Response(null, { status: 503 });
     expect(await checkLive("https://x.test", { fetcher: down, tries: 3, gapMs: 0 })).toBe("/login answered 503");
-  });
-});
-
-describe("the sign-in cookie", () => {
-  it("travels over https only on a live copy", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    expect((await import("@/lib/supabase/cookies")).cookieOptions.secure).toBe(true);
-    vi.resetModules();
-    vi.stubEnv("NODE_ENV", "development");
-    expect((await import("@/lib/supabase/cookies")).cookieOptions.secure).toBe(false);
-    vi.unstubAllEnvs();
   });
 });
