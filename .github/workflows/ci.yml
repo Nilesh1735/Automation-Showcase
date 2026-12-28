@@ -72,7 +72,7 @@ jobs:
   apps:
     name: "${{ matrix.app }}: lint, types, tests, build, end-to-end"
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -106,13 +106,19 @@ jobs:
       - name: Check every database query
         run: npm run check:queries
 
-      - name: Build
-        run: npm run build
+      - name: Build for Cloudflare
+        run: npm run cf:build
+
+      # The Console's browser tests make a client's SyncNine in the real one.
+      - name: Build SyncNine for the Console's tests
+        if: matrix.app == 'syncnine-console'
+        working-directory: syncnine
+        run: npm ci && npm run cf:build
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
-      - name: End-to-end and accessibility tests (signed out)
+      - name: End-to-end and accessibility tests
         run: npm run test:e2e
 
       - name: Upload test report
