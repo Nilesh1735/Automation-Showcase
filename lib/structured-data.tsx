@@ -39,7 +39,7 @@ const organization = {
   name: studioName,
   url: studioUrl,
   logo: absoluteUrl("/agentnine-studio-mark-tile.svg"),
-  description: "From the team behind AgentNine.",
+  description: "Builds AI assistants, CRM and lead follow-up, and workflow automation.",
   founder: { "@id": personId(founder) },
   employee: studioTeam.map((member) => ({ "@id": personId(member) })),
   address: {

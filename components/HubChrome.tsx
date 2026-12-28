@@ -122,7 +122,7 @@ export function HubFooter({ onHome = false }: { onHome?: boolean }) {
         <div>
           <HubBrand tile />
           <p>
-            Automation builds by <a href={studioUrl}>{studioName}</a>, ready to try live. From the team behind AgentNine.
+            Automation builds by <a href={studioUrl}>{studioName}</a>, ready to try live.
           </p>
         </div>
         <div>

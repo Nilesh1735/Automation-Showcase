@@ -1,6 +1,7 @@
 /**
  * AgentNine Studio facts shared by every page. Safe for browser code: nothing here is private.
- * AgentNine (agentnine.pro) is a separate product. The Studio is "from the team behind AgentNine".
+ * AgentNine (agentnine.pro) is a separate product. Owner, 28 December 2026: products are "From AgentNine Studio", never
+ * "from the team behind AgentNine".
  */
 
 export const studioName = "AgentNine Studio";

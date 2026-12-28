@@ -1,6 +1,6 @@
 # AgentNine Studio Automation Showcase
 
-The Automation Showcase of AgentNine Studio (agentninestudio.com): AI assistants, CRM and lead follow-up, and workflow automation the Studio has built, each one ready to try live. It matches the Studio's "AI, CRM and workflow automation" service and is planned for `automation.agentninestudio.com`. From the team behind AgentNine; AgentNine itself (agentnine.pro) is a separate product.
+The Automation Showcase of AgentNine Studio (agentninestudio.com): AI assistants, CRM and lead follow-up, and workflow automation the Studio has built, each one ready to try live. It matches the Studio's "AI, CRM and workflow automation" service and is planned for `automation.agentninestudio.com`. AgentNine itself (agentnine.pro) is a separate product.
 
 It is the second showcase. The first, the Websites Showcase, lives in `Nilesh1735/ECOM` (`apps/web`); this one copies its design, components and structure, and is hosted on Cloudflare Pages as a static site with a few Pages Functions.
 

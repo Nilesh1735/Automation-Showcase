@@ -5,7 +5,7 @@ import { appPages, call } from "./app";
 test("the sign-in page fills the screen and passes accessibility checks", async ({ page }) => {
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByText("From the team behind AgentNine")).toBeVisible();
+  await expect(page.getByText("From AgentNine Studio")).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(results.violations.map((violation) => violation.id)).toEqual([]);
   const panel = await page.locator(".anc-signin").boundingBox();

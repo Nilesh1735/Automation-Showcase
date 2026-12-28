@@ -6,7 +6,7 @@ export function Brand({ name = "SyncNine Console" }: { name?: string }) {
       <img className="anc-mark" src="/agentnine-studio-mark.svg" alt="" width={36} height={36} />
       <span className="anc-brand-text">
         <strong>{name}</strong>
-        <span>From the team behind AgentNine</span>
+        <span>From AgentNine Studio</span>
       </span>
     </span>
   );
